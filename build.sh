@@ -18,6 +18,7 @@ echo ">>> Bundling server with esbuild..."
   --bundle \
   --format=esm \
   --minify \
+  --define:process.env.NODE_ENV='"production"' \
   --outfile=dist/index.js
 
 echo ">>> Build complete."
