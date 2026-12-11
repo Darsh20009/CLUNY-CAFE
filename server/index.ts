@@ -793,12 +793,16 @@ function serveOptimizedWebp(rootDir: string) {
   };
 }
 
-const attachedAssetsPath = path.resolve(__dirname, '..', 'attached_assets');
-const publicAssetsPath = path.resolve(__dirname, '..', 'public');
+const publicAssetsPath = process.env.VERCEL
+  ? path.resolve(process.cwd(), 'dist', 'public')
+  : path.resolve(__dirname, '..', 'public');
+const attachedAssetsPath = process.env.VERCEL
+  ? path.resolve(publicAssetsPath, 'attached_assets')
+  : path.resolve(__dirname, '..', 'attached_assets');
 
 // Serve attached assets for both development and production
 app.use('/attached_assets', serveOptimizedWebp(attachedAssetsPath));
-app.use('/attached_assets', express.static(path.resolve(__dirname, '..', 'attached_assets'), {
+app.use('/attached_assets', express.static(attachedAssetsPath, {
   etag: true,
   lastModified: true,
   setHeaders: (res, filePath) => {
@@ -812,16 +816,16 @@ app.use('/attached_assets', express.static(path.resolve(__dirname, '..', 'attach
 
 // Fallback: serve brand logo for any missing /attached_assets/ file instead of 404
 app.get('/attached_assets/*', (req, res) => {
-  const brandLogo = path.resolve(__dirname, '..', 'public', 'images', 'brand-logo.png');
+  const fallbackImage = path.resolve(publicAssetsPath, 'images', 'default-coffee.png');
   res.set('Cache-Control', 'public, max-age=2592000, stale-while-revalidate=86400'); // 30 days
-  res.sendFile(brandLogo, (err) => {
+  res.sendFile(fallbackImage, (err) => {
     if (err) res.status(404).json({ error: 'Image not found' });
   });
 });
 
 // Serve public static files (audio, images, icons) explicitly so Vite dev middleware doesn't intercept
 app.use(serveOptimizedWebp(publicAssetsPath));
-app.use(express.static(path.resolve(__dirname, '..', 'public'), {
+app.use(express.static(publicAssetsPath, {
   etag: true,
   lastModified: true,
   setHeaders: (res, filePath) => {

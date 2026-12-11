@@ -15538,7 +15538,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // List all uploaded drink images
   app.get("/api/drink-images", requireAuth, async (req: AuthRequest, res) => {
     try {
-      const drinksDir = path.resolve(__dirname, '..', 'attached_assets', 'drinks');
+      const drinksDir = process.env.VERCEL
+        ? path.resolve(process.cwd(), 'dist', 'public', 'attached_assets', 'drinks')
+        : path.resolve(__dirname, '..', 'attached_assets', 'drinks');
       if (!fs.existsSync(drinksDir)) {
         return res.json([]);
       }

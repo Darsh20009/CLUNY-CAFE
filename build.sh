@@ -11,6 +11,9 @@ echo ">>> Running vite build..."
 node scripts/optimize-images.mjs
 ./node_modules/.bin/vite build
 
+echo ">>> Copying optimized product images into the Vercel bundle..."
+find attached_assets/drinks -type f \( -iname '*.webp' -o -iname '*.optimized.webp' \) -exec cp --parents {} dist/public/ \;
+
 echo ">>> Bundling server with esbuild..."
 ./node_modules/.bin/esbuild server/index.ts \
   --platform=node \
