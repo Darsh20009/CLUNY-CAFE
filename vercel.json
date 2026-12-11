@@ -1,16 +1,27 @@
 {
-  "buildCommand": "npm run build",
-  "outputDirectory": "dist/public",
-  "installCommand": "npm install",
-  "framework": null,
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "services": {
+    "cluny-cafe": {
+      "root": ".",
+      "framework": "express",
+      "entrypoint": "server/index.ts",
+      "installCommand": "npm ci --include=dev",
+      "buildCommand": "NODE_OPTIONS=--max-old-space-size=3072 npm run build"
+    },
+    "mockup-sandbox": {
+      "root": "artifacts/mockup-sandbox",
+      "framework": "vite",
+      "installCommand": "npm ci --include=dev",
+      "buildCommand": "PORT=23636 BASE_PATH=/__mockup/ npm run build",
+      "outputDirectory": "dist"
+    }
+  },
   "rewrites": [
     {
-      "source": "/api/(.*)",
-      "destination": "/api/$1"
-    },
-    {
       "source": "/(.*)",
-      "destination": "/"
+      "destination": {
+        "service": "cluny-cafe"
+      }
     }
   ]
 }
