@@ -867,7 +867,7 @@ app.use((req, res, next) => {
   next();
 });
 
-(async () => {
+const initializationPromise = (async () => {
   registerQiroxRoutes(app);
   const server = await registerRoutes(app);
 
@@ -908,7 +908,8 @@ app.use((req, res, next) => {
   // this serves both the API and the client.
   // It is the only port that is not firewalled.
   const port = Number(process.env.PORT) || 5000;
-  server.listen(port, "0.0.0.0", async () => {
+  if (!process.env.VERCEL) {
+    server.listen(port, "0.0.0.0", async () => {
     log(`serving on port ${port}`);
 
     // Auto-migrate orders/shifts/employees with branchId='main' to first real branch
@@ -1055,5 +1056,11 @@ app.use((req, res, next) => {
     } catch (err) {
       console.error("❌ Error during mail service startup test:", err);
     }
-  });
+    });
+  }
 })();
+
+export default async function vercelHandler(req: Request, res: Response) {
+  await initializationPromise;
+  return app(req, res);
+}
