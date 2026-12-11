@@ -5,6 +5,11 @@
       "root": ".",
       "framework": "express",
       "entrypoint": "server/index.ts",
+      "functions": {
+        "server/index.ts": {
+          "includeFiles": "dist/public/**"
+        }
+      },
       "installCommand": "d=\"$PWD\"; while [ ! -f \"$d/vercel.json\" ] && [ \"$d\" != / ]; do d=\"$(dirname \"$d\")\"; done; test -f \"$d/vercel.json\" || { echo 'vercel.json not found'; exit 1; }; cd \"$d\" && sed -i 's#http://package-firewall.replit.internal/npm/#https://registry.npmjs.org/#g' package-lock.json && npm ci --include=dev --no-audit --no-fund --registry=https://registry.npmjs.org/",
       "buildCommand": "NODE_OPTIONS=--max-old-space-size=3072 npm run build"
     },
