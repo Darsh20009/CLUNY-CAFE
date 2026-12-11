@@ -5,13 +5,13 @@
       "root": ".",
       "framework": "express",
       "entrypoint": "server/index.ts",
-      "installCommand": "npm ci --include=dev",
+      "installCommand": "sed -i 's#http://package-firewall.replit.internal/npm/#https://registry.npmjs.org/#g' package-lock.json && npm ci --include=dev --no-audit --no-fund --registry=https://registry.npmjs.org/",
       "buildCommand": "NODE_OPTIONS=--max-old-space-size=3072 npm run build"
     },
     "mockup-sandbox": {
       "root": "artifacts/mockup-sandbox",
       "framework": "vite",
-      "installCommand": "npm ci --include=dev",
+      "installCommand": "sed -i 's#http://package-firewall.replit.internal/npm/#https://registry.npmjs.org/#g' package-lock.json && npm ci --include=dev --no-audit --no-fund --registry=https://registry.npmjs.org/",
       "buildCommand": "PORT=23636 BASE_PATH=/__mockup/ npm run build",
       "outputDirectory": "dist"
     }
