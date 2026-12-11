@@ -12,3 +12,4 @@
 - [Paymob integration IDs](paymob-integration-ids.md) — card and Apple Pay IDs must belong to the active Paymob merchant; API credential success does not validate integration IDs.
 - [Paymob KSA callback confirmation](paymob-ksa-callback-confirmation.md) — a signed payment webhook can succeed while Paymob status lookups fail; match it strictly to its session, amount, currency, and integration.
 - [Online refunds](online-refunds.md) — card refunds are only completed after provider confirmation; uncertain outcomes remain reserved and pending.
+- [Mongoose 9 type migration](mongoose-9-type-migration.md) — Mongoose 9 tightens schema and query types; legacy virtual `id` assumptions need a deliberate type migration.
