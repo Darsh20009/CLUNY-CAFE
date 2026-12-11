@@ -219,20 +219,24 @@ import { appendOrderToSheet } from "./google-sheets";
 import { getVapidPublicKey, saveSubscription, removeSubscription, sendPushToEmployee, sendPushToCustomer } from "./push-service";
 import { registerObjectStorageRoutes } from "./qirox_studio_integrations/object_storage";
 
-  // Ensure upload directories exist
-  const uploadDirs = [
-    path.resolve(__dirname, '..', 'attached_assets', 'drinks'),
-    path.resolve(__dirname, '..', 'attached_assets', 'sizes'),
-    path.resolve(__dirname, '..', 'attached_assets', 'addons'),
-    path.resolve(__dirname, '..', 'attached_assets', 'employees'),
-    path.resolve(__dirname, '..', 'attached_assets', 'attendance'),
-    path.resolve(__dirname, '..', 'attached_assets', 'receipts'),
-  ];
-  uploadDirs.forEach(dir => {
-    if (!fs.existsSync(dir)) {
-      fs.mkdirSync(dir, { recursive: true });
-    }
-  });
+  // Local upload folders are part of the checked-out project in development.
+  // Vercel's deployment filesystem is read-only; creating folders beside the
+  // bundled function during module initialization crashes every invocation.
+  if (!process.env.VERCEL) {
+    const uploadDirs = [
+      path.resolve(__dirname, '..', 'attached_assets', 'drinks'),
+      path.resolve(__dirname, '..', 'attached_assets', 'sizes'),
+      path.resolve(__dirname, '..', 'attached_assets', 'addons'),
+      path.resolve(__dirname, '..', 'attached_assets', 'employees'),
+      path.resolve(__dirname, '..', 'attached_assets', 'attendance'),
+      path.resolve(__dirname, '..', 'attached_assets', 'receipts'),
+    ];
+    uploadDirs.forEach(dir => {
+      if (!fs.existsSync(dir)) {
+        fs.mkdirSync(dir, { recursive: true });
+      }
+    });
+  }
 
 // Helper function to serialize MongoDB documents
 function serializeDoc(doc: any): any {
