@@ -40,7 +40,7 @@ import { useToast } from "@/hooks/use-toast";
 import banner1 from "@assets/images/banner-1.png";
 import banner2 from "@assets/images/banner-2.png";
 import clunyLogo from "@assets/cluny-logo-customer.png";
-import type { CoffeeItem, IProductAddon, IPromoOffer } from "@shared/schema";
+import type { CoffeeItem, IPromoOffer } from "@shared/schema";
 import { AddToCartModal } from "@/components/add-to-cart-modal";
 import { motion, AnimatePresence } from "framer-motion";
 import { useTranslation } from "react-i18next";
@@ -108,6 +108,7 @@ export default function MenuPage() {
 
   const { data: customBannersRaw } = useQuery<any[]>({
     queryKey: ["/api/custom-banners"],
+    enabled: !!selectedBranchId,
   });
   const customBanners: any[] = customBannersRaw ?? [];
 
@@ -177,33 +178,35 @@ export default function MenuPage() {
 
   const { data: coffeeItems = [], isLoading } = useQuery<CoffeeItem[]>({
     queryKey: ["/api/coffee-items"],
-  });
-
-  const { data: allAddons = [] } = useQuery<IProductAddon[]>({
-    queryKey: ["/api/product-addons"],
+    enabled: !!selectedBranchId,
   });
 
   const { data: itemsWithAddonsList = [] } = useQuery<string[]>({
     queryKey: ["/api/coffee-items/with-addons"],
     staleTime: 5 * 60 * 1000,
+    enabled: !!selectedBranchId,
   });
   const itemsWithAddonsSet = useMemo(() => new Set(itemsWithAddonsList), [itemsWithAddonsList]);
 
   const { data: itemAddonsMap = {} } = useQuery<Record<string, AddonPreview[]>>({
     queryKey: ["/api/coffee-items/addons-preview"],
     staleTime: 5 * 60 * 1000,
+    enabled: !!selectedBranchId,
   });
 
   const { data: promoOffers = [] } = useQuery<IPromoOffer[]>({
     queryKey: ["/api/promo-offers"],
+    enabled: !!selectedBranchId,
   });
 
   const { data: dynamicCategories = [] } = useQuery<MenuCategory[]>({
     queryKey: ["/api/menu-categories"],
+    enabled: !!selectedBranchId,
   });
 
   const { data: businessConfig } = useQuery<any>({
     queryKey: ["/api/business-config"],
+    enabled: !!selectedBranchId,
   });
 
   // ── Active Order Banner ─────────────────────────────────────────────

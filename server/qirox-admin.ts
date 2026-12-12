@@ -228,7 +228,9 @@ function requireQiroxAuth(req: QiroxAuthRequest, res: Response, next: NextFuncti
 }
 
 export function registerQiroxRoutes(app: ReturnType<typeof Router> | any) {
-  ensureSuperAdmin();
+  if (process.env.NODE_ENV === "production" || process.env.ALLOW_STARTUP_DATA_MUTATIONS === "true") {
+    ensureSuperAdmin().catch(error => console.error("Qirox super admin initialization failed:", error));
+  }
 
   const qiroxLoginLimiter = rateLimit({
     windowMs: 15 * 60 * 1000,

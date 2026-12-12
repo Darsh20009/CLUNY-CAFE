@@ -396,7 +396,9 @@ export class DBStorage implements IStorage {
   private orderCounter: number = 1;
 
   constructor() {
-    this.initializeDatabase();
+    if (process.env.NODE_ENV === "production" || process.env.ALLOW_STARTUP_DATA_MUTATIONS === "true") {
+      this.initializeDatabase();
+    }
   }
 
   private async initializeDatabase() {

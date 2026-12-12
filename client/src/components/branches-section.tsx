@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslate } from "@/lib/useTranslate";
+import { useBranch } from "@/contexts/BranchContext";
 import { MapPin, Phone, Clock, Navigation, Globe, Wifi, ChevronDown, ChevronUp } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
@@ -39,6 +40,7 @@ function formatDistance(km: number) {
 
 export function BranchesSection() {
   const tc = useTranslate();
+  const { selectedBranchId } = useBranch();
   const [userLocation, setUserLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [locationError, setLocationError] = useState(false);
   const [isExpanded, setIsExpanded] = useState(false);
@@ -47,6 +49,7 @@ export function BranchesSection() {
   const { data: branches = [] } = useQuery<PublicBranch[]>({
     queryKey: ["/api/public/branches"],
     staleTime: 60000,
+    enabled: !!selectedBranchId,
   });
 
   const requestLocation = () => {
