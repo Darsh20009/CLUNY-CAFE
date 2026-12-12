@@ -76,17 +76,8 @@ async function connectDatabase() {
     console.log("✅ MongoDB connected successfully");
     // Connect secondary DB in background (non-blocking)
     initSecondaryConnection().catch(() => {});
-    // Avoid mutating the recovered production database from the Replit
-    // development preview while we verify its contents.
-    if (process.env.NODE_ENV === "production" || process.env.ALLOW_STARTUP_DATA_MUTATIONS === "true") {
-    // Drop old unique index on orderNumber (allows wrap-around counter at 1000)
-    try {
-      const { OrderModel } = await import("@shared/schema");
-      await OrderModel.collection.dropIndex("orderNumber_1").catch(() => {});
-      console.log("✅ Order number uniqueness migrated to allow counter wrap-around");
-    } catch (_) {}
-    // ── Connection warming: pre-fetch common collections to populate Atlas pool ──
-    // Without this, the first requests after restart hit a 3–6 s cold-start penalty.
+    // Read-only connection warming is safe in development too. Keep the first
+    // menu/config requests from paying the Atlas cold-connection penalty.
     setImmediate(async () => {
       try {
         const {
@@ -104,6 +95,15 @@ async function connectDatabase() {
         // warming is best-effort, never block startup
       }
     });
+    // Avoid mutating the recovered production database from the Replit
+    // development preview while we verify its contents.
+    if (process.env.NODE_ENV === "production" || process.env.ALLOW_STARTUP_DATA_MUTATIONS === "true") {
+    // Drop old unique index on orderNumber (allows wrap-around counter at 1000)
+    try {
+      const { OrderModel } = await import("@shared/schema");
+      await OrderModel.collection.dropIndex("orderNumber_1").catch(() => {});
+      console.log("✅ Order number uniqueness migrated to allow counter wrap-around");
+    } catch (_) {}
     // ── One-time migration: set tenantId on tables that don't have one ──
     try {
       const { TableModel } = await import("@shared/schema");

@@ -473,33 +473,6 @@ function AppContent() {
   // Proximity-based push notification (fires when customer is within 100 m of a branch)
   useProximityNotify();
 
-  // ⚡ Speed boost: prefetch the most-used route chunks while the browser is idle,
-  // so navigation feels instant after first paint.
-  useEffect(() => {
-    const idle: (cb: () => void) => number =
-      (window as any).requestIdleCallback || ((cb: () => void) => window.setTimeout(cb, 1200));
-    const id = idle(() => {
-      // Customer-facing common routes
-      import("@/pages/menu");
-      import("@/pages/cart-page");
-      import("@/pages/checkout");
-      import("@/pages/delivery-selection");
-      import("@/pages/tracking");
-      import("@/pages/my-orders");
-      import("@/components/cart-modal");
-      import("@/components/checkout-modal");
-      // Staff common routes (small, doesn't block anything)
-      import("@/pages/employee-login");
-      import("@/pages/employee-dashboard");
-      import("@/pages/employee-cashier");
-      import("@/pages/employee-orders");
-    });
-    return () => {
-      const cancel = (window as any).cancelIdleCallback;
-      if (cancel) cancel(id); else clearTimeout(id);
-    };
-  }, []);
-
   return (
     <>
       {/* Silent real-time notification listener for logged-in customers */}
@@ -533,79 +506,6 @@ function App() {
     const onLangChanged = (lng: string) => setLang(lng);
     i18n.on('languageChanged', onLangChanged);
     return () => { i18n.off('languageChanged', onLangChanged); };
-  }, []);
-
-  useEffect(() => {
-    // Prefetch critical data in parallel on app start so pages load instantly
-    const prefetch = (url: string) =>
-      queryClient.prefetchQuery({ queryKey: [url], staleTime: 5 * 60 * 1000 });
-    Promise.all([
-      prefetch("/api/business-config"),
-      prefetch("/api/coffee-items"),
-      prefetch("/api/menu-categories"),
-      prefetch("/api/product-addons"),
-      prefetch("/api/custom-banners"),
-      prefetch("/api/payment-methods"),
-      prefetch("/api/public/loyalty-settings"),
-    ]);
-  }, []);
-
-  useEffect(() => {
-    // Prefetch all page chunks after initial load so navigation is instant
-    const t = setTimeout(() => {
-      const pages = [
-        () => import("@/pages/pos-system"),
-        () => import("@/pages/employee-cashier"),
-        () => import("@/pages/employee-orders"),
-        () => import("@/pages/employee-home"),
-        () => import("@/pages/kitchen-display"),
-        () => import("@/pages/employee-attendance"),
-        () => import("@/pages/manager-dashboard"),
-        () => import("@/pages/employee-dashboard"),
-        () => import("@/pages/cashier-tables"),
-        () => import("@/pages/cashier-table-orders"),
-        () => import("@/pages/employee-loyalty"),
-        () => import("@/pages/menu"),
-        () => import("@/pages/manager-employees"),
-        () => import("@/pages/admin-employees"),
-        () => import("@/pages/accounting-dashboard"),
-        () => import("@/pages/manager-attendance"),
-        () => import("@/pages/inventory-raw-items"),
-        () => import("@/pages/inventory-recipes"),
-        () => import("@/pages/inventory-stock"),
-        () => import("@/pages/manager-delivery"),
-        () => import("@/pages/shift-management"),
-        () => import("@/pages/owner-dashboard"),
-        () => import("@/pages/admin-settings"),
-        () => import("@/pages/admin-branches"),
-        () => import("@/pages/employee-menu-management"),
-        () => import("@/pages/manager-tables"),
-        () => import("@/pages/zatca-invoices"),
-        () => import("@/pages/advanced-analytics"),
-        () => import("@/pages/payroll-management"),
-        () => import("@/pages/gift-cards-management"),
-        () => import("@/pages/loyalty-program"),
-        () => import("@/pages/employee-product-reservations"),
-        () => import("@/pages/cashier-reservations"),
-        () => import("@/pages/manager-reviews"),
-        () => import("@/pages/unified-reports"),
-        () => import("@/pages/bi-analytics"),
-        () => import("@/pages/erp-accounting"),
-        () => import("@/pages/manager-ai"),
-        () => import("@/pages/inventory-purchases"),
-        () => import("@/pages/inventory-suppliers"),
-      ];
-      // Load 3 at a time to avoid network congestion
-      let idx = 0;
-      const loadNext = () => {
-        if (idx >= pages.length) return;
-        const batch = pages.slice(idx, idx + 3);
-        idx += 3;
-        Promise.allSettled(batch.map(fn => fn())).then(loadNext);
-      };
-      loadNext();
-    }, 1500);
-    return () => clearTimeout(t);
   }, []);
 
   useEffect(() => {

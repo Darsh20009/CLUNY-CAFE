@@ -9894,30 +9894,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
           }
 
       
-      // Batch fetch recipes and raw items for performance
-      const itemIds = items.map((item: any) => item.id);
-      const recipes = itemIds.length > 0 ? await RecipeItemModel.find({ 
-        coffeeItemId: { $in: itemIds } 
-      }).lean().exec() : [];
-      
-      const rawItemIds = recipes.map((r: any) => r.rawItemId).filter(Boolean);
-      const rawItems = rawItemIds.length > 0 ? await RawItemModel.find({ 
-        id: { $in: rawItemIds } 
-      }).lean().exec() : [];
-      
-      const rawItemMap = new Map(rawItems.map((r: any) => [r.id || r._id?.toString(), r]));
-      const recipesByItem = new Map<string, any[]>();
-      recipes.forEach((r: any) => {
-        const itemId = r.coffeeItemId;
-        if (!recipesByItem.has(itemId)) recipesByItem.set(itemId, []);
-        recipesByItem.get(itemId)!.push(r);
-      });
-      
-      // Enrich items efficiently
+      // Enrich items with branch availability before returning the menu.
       const enrichedItems = items.map((item: any) => {
-        const itemRecipes = recipesByItem.get(item.id) || [];
-        const recipeAvailable = itemRecipes.length === 0 ? false : itemRecipes.every((r: any) => rawItemMap.has(r.rawItemId?.toString()));
-        
         // Handle legacy items: if no publishedBranches, show to all
         let publishedBranches = item.publishedBranches || [];
         if (publishedBranches.length === 0 && !item.createdByBranchId) {
