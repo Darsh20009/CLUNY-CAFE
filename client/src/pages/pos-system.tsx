@@ -385,9 +385,9 @@ export default function PosSystem() {
     return () => activityEvents.forEach((eventName) => window.removeEventListener(eventName, signalActivity));
   }, [wsConnected, rtSend]);
 
-  useRealtimeEvent("new_order", (message: any) => {
-    const order = message?.order || message;
+  const handleIncomingOrder = useCallback((order: any, options?: { fromPolling?: boolean }) => {
     if (!order || typeof order !== 'object') return;
+    if (order.status === 'awaiting_payment') return;
     const orderId = String(order.id || order._id || order.orderNumber || '');
     if (orderId && processedOnlineOrderIdsRef.current.has(orderId)) return;
     if (orderId) {
@@ -397,15 +397,25 @@ export default function PosSystem() {
         if (oldest) processedOnlineOrderIdsRef.current.delete(oldest);
       }
     }
-    queryClient.invalidateQueries({ queryKey: ["/api/orders/live"] });
-    const isOnlineWebOrder = order?.channel === 'online' || order?.channel === 'web';
-    const isPosOrder = order?.channel === 'pos';
+    if (!options?.fromPolling) {
+      queryClient.invalidateQueries({ queryKey: ["/api/orders/live"] });
+    }
+    const isOnlineWebOrder =
+      order?.channel === 'online' ||
+      order?.channel === 'web' ||
+      (!order?.channel && !order?.employeeId);
     const isTableOrder = order?.orderType === 'dine_in' || order?.orderType === 'dine-in';
     const isCarPickup = order?.orderType === 'car_pickup' || order?.orderType === 'car-pickup' || order?.carPickup === true;
 
+    // When detected via HTTP polling (e.g. on Vercel where WebSocket is unavailable),
+    // only alert for customer-facing channels (online / table / car pickup).
+    if (options?.fromPolling && !isOnlineWebOrder && !isTableOrder && !isCarPickup) {
+      return;
+    }
+
     // أضف الإشعار لقائمة الإشعارات
     setNotifications(prev => [{
-      id: order?._id || Date.now().toString(),
+      id: order?._id || order?.id || Date.now().toString(),
       time: new Date().toLocaleTimeString('ar', { hour: '2-digit', minute: '2-digit' }),
       text: isTableOrder
         ? `🪑 طلب طاولة جديد — طاولة ${order?.tableNumber || ''} (${order?.customerName || 'عميل'})`
@@ -477,11 +487,16 @@ export default function PosSystem() {
           });
         }, 500);
       }
-    } else {
+    } else if (!options?.fromPolling) {
       // POS-channel orders: play a short confirmation beep so the cashier
       // knows the order registered successfully (even when they created it).
       playChannelSound('manual');
     }
+  }, [soundEnabled, toast, t]);
+
+  useRealtimeEvent("new_order", (message: any) => {
+    const order = message?.order || message;
+    handleIncomingOrder(order, { fromPolling: false });
   });
 
   useRealtimeEvent("order_updated", () => {
@@ -1010,10 +1025,44 @@ export default function PosSystem() {
   });
   const itemsWithAddonsSet = useMemo(() => new Set(itemsWithAddons), [itemsWithAddons]);
 
+  const liveOrdersBranchKey = String(activeBranchId || employee?.branchId || "all");
   const { data: liveOrders } = useQuery<Order[]>({
-    queryKey: ["/api/orders/live"],
-    staleTime: 30000,
+    queryKey: ["/api/orders/live", liveOrdersBranchKey],
+    queryFn: async () => {
+      const qs = activeBranchId ? `?branchId=${encodeURIComponent(String(activeBranchId))}` : "";
+      const res = await fetch(`/api/orders/live${qs}`, { credentials: "include" });
+      if (!res.ok) return [];
+      const data = await res.json();
+      return Array.isArray(data) ? data : [];
+    },
+    staleTime: 5000,
+    // Poll every 8s when WebSocket is disconnected (e.g. Vercel serverless) so
+    // branch cashiers still receive online/table/car-pickup order alerts promptly.
+    refetchInterval: wsConnected ? 30000 : 8000,
   });
+
+  // Polling fallback for incoming online/table/car-pickup orders when WebSocket
+  // cannot deliver real-time events (such as on Vercel).
+  const liveOrdersSeededBranchRef = useRef<string | null>(null);
+  useEffect(() => {
+    if (!Array.isArray(liveOrders)) return;
+    if (liveOrdersSeededBranchRef.current !== liveOrdersBranchKey) {
+      liveOrdersSeededBranchRef.current = liveOrdersBranchKey;
+      for (const order of liveOrders as any[]) {
+        if (order?.status === 'awaiting_payment') continue;
+        const oid = String(order?.id || order?._id || order?.orderNumber || '');
+        if (oid) processedOnlineOrderIdsRef.current.add(oid);
+      }
+      return;
+    }
+    for (const order of liveOrders as any[]) {
+      if (!order || order.status === 'awaiting_payment') continue;
+      const oid = String(order.id || order._id || order.orderNumber || '');
+      if (oid && !processedOnlineOrderIdsRef.current.has(oid)) {
+        handleIncomingOrder(order, { fromPolling: true });
+      }
+    }
+  }, [liveOrders, liveOrdersBranchKey, handleIncomingOrder]);
 
   const { data: businessConfig } = useQuery<any>({
     queryKey: ['/api/business-config'],

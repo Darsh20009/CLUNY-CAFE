@@ -536,27 +536,29 @@ class OrderWebSocketManager {
   }
 
   broadcastNewOrder(order: any) {
-    if (!this.wss) return;
-    this.cleanupStaleClients();
-    const message = this.makeEvent("new_order", { order });
     const orderBranchId = String(order.branchId || "");
 
-    this.clients.forEach((client, ws) => {
-      if (ws.readyState === WebSocket.OPEN) {
-        if (client.type === "kitchen" || client.type === "display" || client.type === "pos") {
-          // Never send a branch-assigned order to an unscoped terminal.
-          // Legacy paid orders with no resolvable branch go only to global staff screens.
-          const branchMatches = orderBranchId === "unassigned"
-            ? client.branchId === "all"
-            : orderBranchId
-              ? client.branchId === orderBranchId || client.branchId === "all"
-              : client.branchId === "main" || client.branchId === "all";
-          if (branchMatches) this.safeSend(ws, message);
-        }
-      }
-    });
+    if (this.wss) {
+      this.cleanupStaleClients();
+      const message = this.makeEvent("new_order", { order });
 
-    const isOnline = order.channel === "online" || (!order.channel && !order.employeeId);
+      this.clients.forEach((client, ws) => {
+        if (ws.readyState === WebSocket.OPEN) {
+          if (client.type === "kitchen" || client.type === "display" || client.type === "pos") {
+            // Never send a branch-assigned order to an unscoped terminal.
+            // Legacy paid orders with no resolvable branch go only to global staff screens.
+            const branchMatches = orderBranchId === "unassigned"
+              ? client.branchId === "all"
+              : orderBranchId
+                ? client.branchId === orderBranchId || client.branchId === "all"
+                : client.branchId === "main" || client.branchId === "all";
+            if (branchMatches) this.safeSend(ws, message);
+          }
+        }
+      });
+    }
+
+    const isOnline = order.channel === "online" || order.channel === "web" || (!order.channel && !order.employeeId);
     this.sendPushNotification({
       title: isOnline ? "طلب جديد أونلاين 🌐" : "طلب جديد ☕",
       body:  `طلب رقم #${order.orderNumber} بقيمة ${order.totalAmount} ر.س`,
