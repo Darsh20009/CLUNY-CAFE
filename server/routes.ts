@@ -13418,9 +13418,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/branches/:id", async (req, res) => {
     try {
       const { BranchModel } = await import("@shared/schema");
-      const branch = await BranchModel.findOne({ 
-        $or: [{ id: req.params.id }, { _id: req.params.id }] 
-      }).lean();
+      const branchId = req.params.id;
+      const query = isValidObjectId(branchId)
+        ? { $or: [{ id: branchId }, { _id: branchId }] }
+        : { id: branchId };
+      const branch = await BranchModel.findOne(query).lean();
       if (!branch) return res.status(404).json({ error: "Branch not found" });
       res.json({
         ...branch,
