@@ -1039,11 +1039,22 @@ export default function PosSystem() {
 
   const [showMorePayments, setShowMorePayments] = useState(false);
 
-  const { data: tables = [], refetch: refetchTables } = useQuery<any[]>({
+  const {
+    data: tables = [],
+    refetch: refetchTables,
+    isError: tablesLoadError,
+  } = useQuery<any[]>({
     queryKey: ["/api/tables/status", activeBranchId],
     queryFn: async () => {
-      const res = await fetch(`/api/tables/status?branchId=${activeBranchId}`);
-      return res.json();
+      const res = await apiRequest(
+        "GET",
+        `/api/tables/status?branchId=${encodeURIComponent(String(activeBranchId))}`,
+      );
+      const result: unknown = await res.json();
+      if (!Array.isArray(result)) {
+        throw new Error("Invalid table status response");
+      }
+      return result;
     },
     enabled: !!activeBranchId,
     staleTime: 60000,
@@ -5131,7 +5142,14 @@ export default function PosSystem() {
               </DialogTitle>
             </DialogHeader>
             <div className="flex-1 overflow-y-auto min-h-0" style={{ maxHeight: 'calc(85vh - 80px)' }}>
-              {tables.length === 0 ? (
+              {tablesLoadError ? (
+                <div role="alert" className="text-center py-12 text-muted-foreground space-y-3">
+                  <p className="font-bold">تعذر تحميل الطاولات. تحقق من الاتصال ثم أعد المحاولة.</p>
+                  <Button type="button" variant="outline" onClick={() => refetchTables()}>
+                    إعادة المحاولة
+                  </Button>
+                </div>
+              ) : tables.length === 0 ? (
                 <div className="text-center py-12 text-muted-foreground">
                   <Grid3X3 className="w-12 h-12 mx-auto mb-3 opacity-30" />
                   <p className="font-bold">{t('pos.no_tables')}</p>
