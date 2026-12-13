@@ -6671,8 +6671,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       // Short cache — employee shift data refreshes every ~15s on the client; 10s cache avoids Atlas round-trip
       const shiftActiveCk = cacheKey('shift-active', empNano || empMongo);
-      const shiftActiveCached = cache.get<any>(shiftActiveCk);
-      if (shiftActiveCached !== null) return res.json(shiftActiveCached);
+      const shiftActiveCached = cache.get<{ shift: any }>(shiftActiveCk);
+      if (shiftActiveCached !== null) return res.json(shiftActiveCached.shift);
 
       // Try both id formats — also scope to the employee's branch to prevent cross-branch shift bleed
       const empBranchIdForQuery = (req.employee as any)?.branchId;
@@ -6685,7 +6685,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
       }
       const activeShift = await CashierShiftModel.findOne(shiftFindQuery).lean() as any;
 
-      if (!activeShift) return res.json(null);
+      if (!activeShift) {
+        cache.set(shiftActiveCk, { shift: null }, 10);
+        return res.json(null);
+      }
 
       // ── Real-time recalculation from orders placed since shift opened ──────
       try {
@@ -6707,7 +6710,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const empIds = [empMongo, empNano].filter(Boolean);
           if (empIds.length) shiftQuery.employeeId = { $in: empIds };
         }
-        const shiftOrders = await OM.find(shiftQuery).lean();
+        const shiftOrders = await OM.find(shiftQuery).select('totalAmount paymentMethod').lean();
 
         let totalOrders = shiftOrders.length;
         let totalSales = 0, totalCashSales = 0, totalCardSales = 0, totalDigitalSales = 0;
@@ -6731,11 +6734,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           totalDigitalSales: Math.round(totalDigitalSales * 100) / 100,
           paymentBreakdown,
         };
-        cache.set(shiftActiveCk, shiftResponse, 10);
+        cache.set(shiftActiveCk, { shift: shiftResponse }, 10);
         return res.json(shiftResponse);
       } catch (_) {
         // Fallback to stored values if recalculation fails
-        cache.set(shiftActiveCk, activeShift, 10);
+        cache.set(shiftActiveCk, { shift: activeShift }, 10);
         return res.json(activeShift);
       }
     } catch (error) {
@@ -11508,7 +11511,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
       const kdsTenantId = req.employee?.tenantId || 'demo-tenant';
       if (!query.tenantId) query.tenantId = kdsTenantId; // security: scope to tenant
-      const orders = await OrderModel.find(query).sort({ createdAt: 1 }); // Oldest first for FIFO processing
+      const kdsCk = cacheKey('kds-orders', kdsTenantId, query.branchId || 'all');
+      const kdsCached = cache.get<any[]>(kdsCk);
+      if (kdsCached !== null) return res.json(kdsCached);
+
+      const orders = await OrderModel.find(query).sort({ createdAt: 1 }).limit(200).lean(); // Oldest first for FIFO processing
 
       const kdsCoffeeMap = await getCachedCoffeeItemMap(kdsTenantId);
 
@@ -11551,6 +11558,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         };
       });
 
+      cache.set(kdsCk, enrichedOrders, 3);
       res.json(enrichedOrders);
     } catch (error) {
       res.status(500).json({ error: "Failed to fetch kitchen orders" });
@@ -20549,11 +20557,17 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.get("/api/notifications/unread-count", requireAuth, async (req: AuthRequest, res) => {
     try {
       const employeeId = req.employee?.id;
+      const unreadCk = cacheKey('notif-unread-count', employeeId || 'anon');
+      const cached = cache.get<{ count: number }>(unreadCk);
+      if (cached !== null) return res.json(cached);
+
       const count = await NotificationModel.countDocuments({
         $or: [{ userId: employeeId }, { userType: "employee" }],
         isRead: 0,
       });
-      res.json({ count });
+      const payload = { count };
+      cache.set(unreadCk, payload, 15);
+      res.json(payload);
     } catch (error) {
       res.status(500).json({ error: "فشل" });
     }

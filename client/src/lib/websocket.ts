@@ -45,6 +45,7 @@ export function useOrderWebSocket({
   const isConnectingRef = useRef(false);
   const isMountedRef = useRef(true);
   const hasSubscribedRef = useRef(false); // ✅ prevent double-subscribe per connection
+  const reconnectAttemptsRef = useRef(0);
   const [isConnected, setIsConnected] = useState(false);
   const [lastMessage, setLastMessage] = useState<WSMessage | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -142,6 +143,7 @@ export function useOrderWebSocket({
           return;
         }
         isConnectingRef.current = false;
+        reconnectAttemptsRef.current = 0;
         setIsConnected(true);
         setError(null);
 
@@ -227,9 +229,11 @@ export function useOrderWebSocket({
         clearTimers();
 
         if (isMountedRef.current) {
+          const delay = Math.min(3000 * Math.pow(2, reconnectAttemptsRef.current), 60000);
+          reconnectAttemptsRef.current += 1;
           reconnectTimeoutRef.current = setTimeout(() => {
             connect();
-          }, 3000);
+          }, delay);
         }
       };
 

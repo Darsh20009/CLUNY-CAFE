@@ -62,11 +62,12 @@ async function connectDatabase() {
     heartbeatFrequencyMS: 10000,
     dbName: process.env.MONGODB_DATABASE,
     // Atlas free/shared clusters have a 500-connection ceiling. Keep each
-    // app instance's replica-set pool small instead of opening hundreds.
-    maxPoolSize: 5,
+    // instance's pool bounded while allowing concurrent POS/API requests and
+    // parallel connection ramp-up instead of serializing on a single socket.
+    maxPoolSize: isVercelRuntime ? 10 : 15,
     minPoolSize: 0,
-    maxConnecting: 1,
-    waitQueueTimeoutMS: 10000,
+    maxConnecting: 3,
+    waitQueueTimeoutMS: 15000,
     connectTimeoutMS: 10000,
     maxIdleTimeMS: 60000,
     compressors: ['zlib'] as any,
@@ -663,34 +664,46 @@ app.use((req, res, next) => {
 // 6. Disable X-Powered-By header
 app.disable('x-powered-by');
 
-// Session configuration
-app.use(
-  session({
-    secret: process.env.SESSION_SECRET || "dev-secret",
-    resave: false,
-    saveUninitialized: false, 
-    name: 'cluny.sid', // custom cookie name
-    store: MongoStore.create({
-      // Reuse Mongoose's already-open MongoClient so sessions do not create
-      // a second connection pool to Atlas.
-      clientPromise: mongoose.connection
-        .asPromise()
-        .then((connection) => connection.getClient() as unknown as import("mongodb").MongoClient),
-      dbName: process.env.MONGODB_DATABASE,
-      collectionName: 'sessions',
-      ttl: 30 * 24 * 60 * 60,
-      autoRemove: 'native',
-      touchAfter: 24 * 3600,
-    }),
-    cookie: {
-      secure: process.env.NODE_ENV === 'production', 
-      httpOnly: true,
-      maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
-      sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
-      path: "/",
-    },
-  })
-);
+// On Vercel serverless functions, WebSocket upgrades are unsupported.
+// Return immediately before session/DB middleware so reconnect attempts never
+// check out MongoDB connections.
+if (isVercelRuntime) {
+  app.all('/ws/orders', (_req, res) => {
+    res.status(426).set('Upgrade', 'websocket').json({
+      error: 'WebSocket not supported on serverless runtime',
+    });
+  });
+}
+
+// Session configuration — mount only on /api so static assets, SPA HTML,
+// /version.json, /health, and /ws/orders never hit MongoStore.
+const sessionMiddleware = session({
+  secret: process.env.SESSION_SECRET || "dev-secret",
+  resave: false,
+  saveUninitialized: false,
+  name: 'cluny.sid', // custom cookie name
+  store: MongoStore.create({
+    // Reuse Mongoose's already-open MongoClient so sessions do not create
+    // a second connection pool to Atlas.
+    clientPromise: mongoose.connection
+      .asPromise()
+      .then((connection) => connection.getClient() as unknown as import("mongodb").MongoClient),
+    dbName: process.env.MONGODB_DATABASE,
+    collectionName: 'sessions',
+    ttl: 30 * 24 * 60 * 60,
+    autoRemove: 'native',
+    touchAfter: 24 * 3600,
+  }),
+  cookie: {
+    secure: process.env.NODE_ENV === 'production',
+    httpOnly: true,
+    maxAge: 30 * 24 * 60 * 60 * 1000, // 30 days
+    sameSite: process.env.NODE_ENV === 'production' ? 'none' : 'lax',
+    path: "/",
+  },
+});
+
+app.use('/api', sessionMiddleware);
 
 // ─── Session version guard ────────────────────────────────────────────────────
 // Bump this string whenever you want to force-logout every device that still
