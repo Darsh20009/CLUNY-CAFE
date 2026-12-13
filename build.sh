@@ -14,8 +14,11 @@ node scripts/optimize-images.mjs
 ./node_modules/.bin/vite build
 printf '{"version":"%s"}\n' "$BUILD_ID" > dist/public/version.json
 
-echo ">>> Copying optimized product images into the Vercel bundle..."
-find attached_assets/drinks -type f \( -iname '*.webp' -o -iname '*.optimized.webp' \) -exec cp --parents {} dist/public/ \;
+echo ">>> Copying optimized assets into the Vercel bundle..."
+find attached_assets -type f \( -iname '*.webp' -o -iname '*.optimized.webp' -o -iname '*.svg' \) -exec cp --parents {} dist/public/ \;
+if [ -d "public" ]; then
+  cp -rn public/. dist/public/
+fi
 
 echo ">>> Bundling server with esbuild..."
 ./node_modules/.bin/esbuild server/index.ts \

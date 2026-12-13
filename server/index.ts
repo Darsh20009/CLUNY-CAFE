@@ -794,7 +794,6 @@ app.use((req, res, next) => {
 function serveOptimizedWebp(rootDir: string) {
   return (req: Request, res: Response, next: NextFunction) => {
     if (req.method !== "GET" && req.method !== "HEAD") return next();
-    if (!req.headers.accept?.includes("image/webp")) return next();
     if (!/\.(png|jpe?g)$/i.test(req.path)) return next();
 
     const relativePath = decodeURIComponent(req.path).replace(/^[/\\]+/, "");
@@ -805,6 +804,9 @@ function serveOptimizedWebp(rootDir: string) {
     const extension = path.extname(originalPath);
     const webpPath = originalPath.slice(0, -extension.length) + ".optimized.webp";
     if (!fs.existsSync(webpPath)) return next();
+
+    const acceptsWebp = Boolean(req.headers.accept?.includes("image/webp"));
+    if (!acceptsWebp && fs.existsSync(originalPath)) return next();
 
     res.set({
       "Content-Type": "image/webp",
