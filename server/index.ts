@@ -46,6 +46,10 @@ let isDbConnected = false;
 let isInitializing = false;
 let connectionRetries = 0;
 const MAX_RETRIES = 5;
+const isVercelRuntime = Boolean(process.env.VERCEL);
+const shouldRunStartupDataMutations =
+  process.env.ALLOW_STARTUP_DATA_MUTATIONS === "true" ||
+  (process.env.NODE_ENV === "production" && !isVercelRuntime);
 
 // Connect to MongoDB with robust error handling and retries
 async function connectDatabase() {
@@ -76,9 +80,9 @@ async function connectDatabase() {
     console.log("✅ MongoDB connected successfully");
     // Connect secondary DB in background (non-blocking)
     initSecondaryConnection().catch(() => {});
-    // Read-only connection warming is safe in development too. Keep the first
-    // menu/config requests from paying the Atlas cold-connection penalty.
-    setImmediate(async () => {
+    // Avoid opening extra queries in serverless cold starts. Vercel instances
+    // are short-lived and each one would otherwise compete for the same pool.
+    if (!isVercelRuntime) setImmediate(async () => {
       try {
         const {
           CoffeeItemModel, MenuCategoryModel, ProductAddonModel,
@@ -97,7 +101,7 @@ async function connectDatabase() {
     });
     // Avoid mutating the recovered production database from the Replit
     // development preview while we verify its contents.
-    if (process.env.NODE_ENV === "production" || process.env.ALLOW_STARTUP_DATA_MUTATIONS === "true") {
+    if (shouldRunStartupDataMutations) {
     // Drop old unique index on orderNumber (allows wrap-around counter at 1000)
     try {
       const { OrderModel } = await import("@shared/schema");
@@ -280,7 +284,9 @@ async function connectDatabase() {
       console.error("TECH10 seed error:", err);
     }
     } else {
-      console.log("ℹ️ Skipping startup data migrations and seed writes in development.");
+      console.log(isVercelRuntime
+        ? "ℹ️ Skipping startup migrations and seed writes in Vercel serverless runtime."
+        : "ℹ️ Skipping startup data migrations and seed writes in development.");
     }
   } catch (error) {
     isDbConnected = false;
@@ -419,14 +425,17 @@ queue.register("generate_report", async (_job) => {
 console.log("✅ Background job queue initialized with 5 handlers");
 // ─────────────────────────────────────────────────────────────────────────────
 
-// Start smart notification scheduler (runs after 5s to allow DB to connect)
-import("./smart-scheduler").then(({ startSmartScheduler }) => {
-  setTimeout(startSmartScheduler, 5000);
-}).catch((err) => console.error("[SCHEDULER] Failed to load:", err));
+// Long-lived schedulers belong on a persistent server, not on every Vercel
+// serverless instance where they multiply database traffic.
+if (!isVercelRuntime) {
+  import("./smart-scheduler").then(({ startSmartScheduler }) => {
+    setTimeout(startSmartScheduler, 5000);
+  }).catch((err) => console.error("[SCHEDULER] Failed to load:", err));
+}
 
 // Scheduled task: Clean up expired table reservations and send notifications
 let isMaintenanceRunning = false;
-setInterval(async () => {
+if (!isVercelRuntime) setInterval(async () => {
   if (isMaintenanceRunning || !isDbConnected) return;
   
   isMaintenanceRunning = true;

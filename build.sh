@@ -8,8 +8,11 @@ if [ ! -f "node_modules/.bin/vite" ]; then
 fi
 
 echo ">>> Running vite build..."
+BUILD_ID="${VERCEL_GIT_COMMIT_SHA:-${REPLIT_GIT_COMMIT:-$(date -u +%Y%m%d%H%M%S)}}"
+export VITE_BUILD_ID="$BUILD_ID"
 node scripts/optimize-images.mjs
 ./node_modules/.bin/vite build
+printf '{"version":"%s"}\n' "$BUILD_ID" > dist/public/version.json
 
 echo ">>> Copying optimized product images into the Vercel bundle..."
 find attached_assets/drinks -type f \( -iname '*.webp' -o -iname '*.optimized.webp' \) -exec cp --parents {} dist/public/ \;

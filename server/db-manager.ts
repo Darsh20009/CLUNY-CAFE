@@ -187,6 +187,8 @@ export const initSecondaryConnection = initMultiDb;
 // ─── Monitor ──────────────────────────────────────────────────────────────────
 
 function startMonitor(): void {
+  // Do not start persistent polling loops in serverless function instances.
+  if (process.env.VERCEL) return;
   if (monitorTimer) return;
   console.log(`📊 [MultiDB] Storage monitor started — rotate at ${STORAGE_LIMIT_MB} MB`);
 

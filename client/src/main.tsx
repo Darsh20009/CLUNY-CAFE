@@ -110,41 +110,45 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
 // above does NOT fire for most deploys. A POS tablet that stays open for
 // days would then silently keep running the OLD bundle forever, even though
 // the fix was shipped — this is a known trust-breaking failure mode for
-// always-on devices. This heartbeat detects a new build directly (by
-// comparing the hashed main script src referenced by the live index.html
-// against the one this page actually loaded) and force-reloads regardless
-// of service worker state.
+// always-on devices. The heartbeat compares a build ID from a small,
+// no-cache version file instead of parsing HTML, and tells staff when the
+// running bundle is stale. It never reloads during an active sale.
 if (import.meta.env.PROD) {
-  const getCurrentBundleSrc = () =>
-    Array.from(document.scripts)
-      .map((s) => s.src)
-      .find((src) => /\/assets\/.*\.js(\?|$)/.test(src)) || null;
-
-  const currentBundleSrc = getCurrentBundleSrc();
-
-  let reloadScheduled = false;
+  const currentBuildId = import.meta.env.VITE_BUILD_ID || "unknown";
+  let checkInFlight = false;
+  let notifiedBuildId: string | null = null;
   const checkForNewDeploy = async () => {
-    if (reloadScheduled || !currentBundleSrc) return;
+    if (checkInFlight) return;
+    checkInFlight = true;
     try {
-      const res = await fetch('/', { cache: 'no-store' });
+      const res = await fetch(`/version.json?check=${Date.now()}`, {
+        cache: "no-store",
+        headers: { Accept: "application/json" },
+      });
       if (!res.ok) return;
-      const html = await res.text();
-      const match = html.match(/src="(\/assets\/[^"]+\.js)"/);
-      const latestSrc = match?.[1];
-      if (latestSrc && !currentBundleSrc.endsWith(latestSrc)) {
-        reloadScheduled = true;
-        window.dispatchEvent(new CustomEvent('sw-update-available'));
-        // Give the cashier a brief window to notice/finish an in-flight tap,
-        // then reload automatically — this MUST self-heal without requiring
-        // anyone to remember to refresh the POS device.
-        setTimeout(() => window.location.reload(), 10_000);
+      const latest = await res.json() as { version?: unknown };
+      const latestBuildId = typeof latest.version === "string" ? latest.version : null;
+      if (
+        latestBuildId &&
+        latestBuildId !== currentBuildId &&
+        latestBuildId !== notifiedBuildId
+      ) {
+        notifiedBuildId = latestBuildId;
+        window.dispatchEvent(new CustomEvent("sw-update-available", {
+          detail: { currentVersion: currentBuildId, availableVersion: latestBuildId },
+        }));
       }
     } catch {
       // Offline or request failed — try again on the next tick.
+    } finally {
+      checkInFlight = false;
     }
   };
 
-  setInterval(checkForNewDeploy, 2 * 60 * 1000);
+  // Check on resume and occasionally while the app stays open. This does not
+  // reload automatically, so it cannot interrupt checkout or an active POS sale.
+  void checkForNewDeploy();
+  setInterval(checkForNewDeploy, 5 * 60 * 1000);
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState === 'visible') checkForNewDeploy();
   });

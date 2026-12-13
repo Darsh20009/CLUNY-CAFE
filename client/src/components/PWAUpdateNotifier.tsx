@@ -4,9 +4,12 @@ import { RefreshCw, X } from "lucide-react";
 
 export function PWAUpdateNotifier() {
   const [showUpdate, setShowUpdate] = useState(false);
+  const [availableVersion, setAvailableVersion] = useState<string | null>(null);
 
   useEffect(() => {
-    const handleUpdate = () => {
+    const handleUpdate = (event: Event) => {
+      const detail = (event as CustomEvent<{ availableVersion?: string }>).detail;
+      setAvailableVersion(detail?.availableVersion?.slice(0, 7) ?? null);
       setShowUpdate(true);
     };
 
@@ -24,7 +27,11 @@ export function PWAUpdateNotifier() {
         </div>
         <div className="flex-1 min-w-0">
           <p className="font-bold text-sm">تحديث جديد متاح</p>
-          <p className="text-xs opacity-90">قم بتحديث التطبيق للحصول على أحدث الميزات</p>
+          <p className="text-xs opacity-90">
+            {availableVersion
+              ? `الإصدار الجديد: ${availableVersion} — اضغط تحديث عند انتهاء العمل`
+              : "قم بتحديث التطبيق للحصول على أحدث الميزات"}
+          </p>
         </div>
         <div className="flex items-center gap-1 shrink-0">
           <Button

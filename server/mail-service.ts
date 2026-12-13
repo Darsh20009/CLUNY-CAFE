@@ -829,7 +829,7 @@ export async function sendWeeklyReportEmail(data: {
 }
 
 // Abandoned cart checker
-setInterval(async () => {
+if (!process.env.VERCEL) setInterval(async () => {
   try {
     const { CartItemModel } = await import("@shared/schema");
     const oneHourAgo = new Date(Date.now() - 60 * 60 * 1000);

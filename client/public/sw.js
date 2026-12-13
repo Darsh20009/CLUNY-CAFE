@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v11';
+const CACHE_VERSION = 'v12';
 const CACHE_NAME = `cluny-cache-${CACHE_VERSION}`;
 
 // Essential shell files to pre-cache during install
@@ -396,6 +396,13 @@ self.addEventListener('fetch', event => {
   // Never intercept requests to external domains — let the browser handle them directly
   // This is critical for payment SDKs like Geidea (js.geidea.net) that are geo-restricted
   if (url.origin !== self.location.origin) {
+    return;
+  }
+
+  // The app version must always come from the network, never from an old
+  // offline cache entry.
+  if (url.pathname === '/version.json') {
+    event.respondWith(fetch(event.request, { cache: 'no-store' }));
     return;
   }
 

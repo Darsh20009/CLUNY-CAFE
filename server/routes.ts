@@ -11727,7 +11727,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   });
 
   // Background task to auto-clear expired tables
-  setInterval(async () => {
+  if (!process.env.VERCEL) setInterval(async () => {
     try {
       const { TableModel } = await import("@shared/schema");
       const now = new Date();
