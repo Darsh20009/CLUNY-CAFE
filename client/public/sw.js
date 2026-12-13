@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v12';
+const CACHE_VERSION = 'v13';
 const CACHE_NAME = `cluny-cache-${CACHE_VERSION}`;
 
 // Essential shell files to pre-cache during install
@@ -14,6 +14,19 @@ const urlsToCache = [
   '/favicon.png',
   '/badge-icon.png'
 ];
+
+function isValidStaticAssetResponse(url, response) {
+  if (!response || response.status !== 200) return false;
+
+  const contentType = (response.headers.get('content-type') || '').toLowerCase();
+  if (/\.(m?js)$/.test(url.pathname)) {
+    return contentType.includes('javascript') || contentType.includes('ecmascript');
+  }
+  if (url.pathname.endsWith('.css')) {
+    return contentType.includes('text/css');
+  }
+  return true;
+}
 
 self.addEventListener('install', event => {
   event.waitUntil(
@@ -440,22 +453,26 @@ self.addEventListener('fetch', event => {
   const isStaticAsset = url.pathname.match(/\.(js|css|png|jpg|jpeg|gif|svg|ico|woff|woff2|ttf|eot|mp3|webp)$/);
   if (isStaticAsset) {
     event.respondWith(
-      caches.match(event.request).then(cachedResponse => {
-        if (cachedResponse) {
+      caches.open(CACHE_NAME).then(async cache => {
+        const cachedResponse = await cache.match(event.request);
+        if (cachedResponse && isValidStaticAssetResponse(url, cachedResponse)) {
           return cachedResponse;
         }
-        return fetch(event.request)
-          .then(response => {
-            if (!response || response.status !== 200) return response;
-            const responseToCache = response.clone();
-            caches.open(CACHE_NAME).then(cache => {
-              cache.put(event.request, responseToCache);
-            });
-            return response;
-          })
-          .catch(() => {
-            return new Response('', { status: 408, statusText: 'Offline' });
-          });
+        if (cachedResponse) {
+          await cache.delete(event.request);
+        }
+
+        try {
+          const response = await fetch(event.request);
+          if (response.status !== 200) return response;
+          if (!isValidStaticAssetResponse(url, response)) {
+            return new Response('', { status: 502, statusText: 'Invalid static asset response' });
+          }
+          await cache.put(event.request, response.clone());
+          return response;
+        } catch {
+          return new Response('', { status: 408, statusText: 'Offline' });
+        }
       })
     );
     return;

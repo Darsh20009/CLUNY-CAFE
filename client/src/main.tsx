@@ -92,13 +92,13 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     console.log('SW registration failed: ', registrationError);
   });
 
-  // Auto-reload when a new service worker takes control — but ONLY
-  // if there was already a controller before (i.e. a real update, not first install).
-  let reloading = false;
+  // Do not interrupt an active checkout when a new service worker takes control.
+  // The update notifier lets staff reload at a safe moment.
+  let updateNoticeSent = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!reloading && hadController) {
-      reloading = true;
-      window.location.reload();
+    if (!updateNoticeSent && hadController) {
+      updateNoticeSent = true;
+      window.dispatchEvent(new CustomEvent('sw-update-available'));
     }
   });
 }
