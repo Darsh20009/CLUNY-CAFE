@@ -2,7 +2,7 @@
 - [VAT-inclusive financial calcs](vat-inclusive-financial-calcs.md) — order/menu totals are VAT-inclusive; always divide by (1+VAT_RATE) before comparing revenue to COGS in profit/margin math.
 - [Android print — no iframe rule](android-print-no-iframe.md) — ANY iframe in the DOM on Android WebView shrinks viewport; fix is zero iframes + window.print() via @media print injection. Includes always-visible preview iframes (not just print-time ones) and popup+iframe preview windows — use Shadow DOM instead.
 - [POS pinch-zoom shrink bug](pos-pinch-zoom-shrink.md) — "screen shrinks to a corner" on Android POS was actually accidental pinch-zoom (viewport allowed zoom, no reset control), NOT the printing/iframe code — reproduces on any screen, unrelated to print flow.
-- [POS deploy propagation gap](pos-deploy-propagation.md) — always-on POS/kiosk tabs never reload on their own after a deploy; service worker controllerchange only fires when sw.js itself changes, not on ordinary bundle updates. Need an independent deploy-detection heartbeat.
+- [POS deploy propagation gap](pos-deploy-propagation.md) — check a no-cache version.json on resume and periodically; show the build ID and let staff choose when to reload active POS sessions.
 - [Dual POS pairing and wake behavior](dual-pos-session.md) — use fresh branch-scoped pairing and meaningful activity events so pointer noise cannot block the idle promo screen.
 - [Arabic typography](arabic-typography.md) — keep Arabic letters connected across CLUNY screens and printed output; do not apply letter spacing or tracking to Arabic text.
 - [MongoDB Atlas access](mongodb-atlas-access.md) — Replit egress IPs are not stable; use a restricted DB role and don't mistake the cluster name for the database.
