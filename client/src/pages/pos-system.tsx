@@ -1349,7 +1349,9 @@ export default function PosSystem() {
   const getPosItemUnitPriceEarly = (item: any): number => {
     let base = Number(item.coffeeItem?.price) || 0;
     if (item.selectedSize && item.coffeeItem?.availableSizes) {
-      const size = item.coffeeItem.availableSizes.find((s: any) => s.nameAr === item.selectedSize);
+      const size = item.coffeeItem.availableSizes.find(
+        (s: any) => s.nameAr === item.selectedSize || s.nameEn === item.selectedSize,
+      );
       if (size) base = Number(size.price) || 0;
     }
     const addonsPrice = (item.customization?.selectedItemAddons || []).reduce((s: number, a: any) => s + (Number(a.price) || 0), 0);

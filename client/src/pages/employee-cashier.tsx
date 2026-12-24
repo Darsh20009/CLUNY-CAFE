@@ -982,11 +982,12 @@ export default function EmployeeCashier() {
        coffeeItemId: item.coffeeItem.id,
        quantity: item.quantity,
        size: item.customization?.selectedSize || "Default",
+       price: getCashierUnitPrice(item),
        extras: [
          ...(item.customization?.addons?.map((a: any) => a.nameAr) || []),
          ...((item.customization as any)?.selectedItemAddons?.map((a: any) => a.nameAr) || []),
        ],
-       totalPrice: ((Number(item.coffeeItem.price) + (item.customization?.totalAddonsPrice || 0) + ((item.customization as any)?.selectedItemAddons || []).reduce((s: number, a: any) => s + (Number(a.price) || 0), 0)) * item.quantity).toFixed(2)
+       totalPrice: (getCashierUnitPrice(item) * item.quantity).toFixed(2)
      })),
      totalAmount: parseFloat(totalAmount),
      paymentMethod,

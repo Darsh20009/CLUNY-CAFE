@@ -278,7 +278,8 @@ export class JsonStorage {
 
   async getDiscountCodeByCode(code: string): Promise<DiscountCode | undefined> {
     const codes = this.readData<DiscountCode>('discountCodes');
-    return codes.find(c => c.code === code);
+    const normalizedCode = String(code || '').trim().toLowerCase();
+    return codes.find(c => String(c.code || '').trim().toLowerCase() === normalizedCode);
   }
 
   async getDiscountCodes(): Promise<DiscountCode[]> {
@@ -301,10 +302,14 @@ export class JsonStorage {
     return codes[index];
   }
 
-  async incrementDiscountCodeUsage(id: string): Promise<void> {
-    const code = await this.getDiscountCode(id);
+  async incrementDiscountCodeUsage(codeOrId: string): Promise<void> {
+    const codes = this.readData<DiscountCode>('discountCodes');
+    const normalizedValue = String(codeOrId || '').trim().toLowerCase();
+    const code = codes.find((item) =>
+      item.id === codeOrId || String(item.code || '').trim().toLowerCase() === normalizedValue,
+    );
     if (code) {
-      await this.updateDiscountCode(id, { usageCount: (code.usageCount || 0) + 1 });
+      await this.updateDiscountCode(code.id, { usageCount: (code.usageCount || 0) + 1 });
     }
   }
 

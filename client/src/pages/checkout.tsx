@@ -186,7 +186,9 @@ function LoyaltyCheckoutCard({
 function getCartItemUnitPrice(i: any): number {
   let base = Number(i.coffeeItem?.price) || 0;
   if (i.selectedSize && i.coffeeItem?.availableSizes) {
-    const size = i.coffeeItem.availableSizes.find((s: any) => s.nameAr === i.selectedSize);
+    const size = i.coffeeItem.availableSizes.find(
+      (s: any) => s.nameAr === i.selectedSize || s.nameEn === i.selectedSize,
+    );
     if (size) base = Number(size.price) || 0;
   }
   const enrichedAddonsPrice = (i.selectedAddons || []).reduce((sum: number, addonId: string) => {
@@ -1057,7 +1059,7 @@ export default function CheckoutPage() {
                : deliveryInfo?.type === 'scheduled-pickup' ? 'pickup'
                : deliveryInfo?.type || 'pickup',
       customerNotes,
-      discountCode: appliedDiscount?.code,
+      discountCode: appliedDiscount?.isOffer ? undefined : appliedDiscount?.code,
       discountPercentage: appliedDiscount?.percentage || 0,
       discountAmount: couponDiscountAmount,
       pointsRedeemed: usePointsAsDiscount ? effectivePointsUsed : 0,
@@ -1331,7 +1333,7 @@ export default function CheckoutPage() {
                : deliveryInfo?.type === 'scheduled-pickup' ? 'pickup'
                : deliveryInfo?.type || 'pickup',
       customerNotes: customerNotes,
-      discountCode: appliedDiscount?.code,
+      discountCode: appliedDiscount?.isOffer ? undefined : appliedDiscount?.code,
       discountPercentage: appliedDiscount?.percentage || 0,
       discountAmount: couponDiscountAmount,
       pointsRedeemed: usePointsAsDiscount ? effectivePointsUsed : 0,

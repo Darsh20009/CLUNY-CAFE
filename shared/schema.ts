@@ -3072,7 +3072,7 @@ export const insertPasswordResetTokenSchema = z.object({
 
 export const insertDiscountCodeSchema = z.object({
   code: z.string(),
-  discountPercentage: z.number(),
+  discountPercentage: z.number().min(0).max(100),
   productDiscounts: z.array(z.object({
     productId: z.string().min(1),
     discountPercentage: z.number().min(0).max(100),

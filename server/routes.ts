@@ -73,6 +73,7 @@ import { fileURLToPath } from "url";
 import fs from "fs";
 import { Types } from "mongoose";
 import { nanoid } from "nanoid";
+import { couponValidationMessage, evaluateCouponForCart } from "@shared/coupon-discounts";
 const isValidObjectId = (id: string) => Types.ObjectId.isValid(id);
 
 // ─── Default Tenant Resolver ─────────────────────────────────────────────────
@@ -143,6 +144,48 @@ export function wrap(fn: AsyncHandler): RequestHandler {
   return (req: Request, res: Response, next: NextFunction) => {
     Promise.resolve(fn(req, res, next)).catch(next);
   };
+}
+
+async function validateCouponForSubmittedOrder(orderData: any): Promise<
+  | { valid: true; coupon?: any; discountAmount?: number }
+  | { valid: false; status: number; error: string }
+> {
+  const code = String(orderData?.discountCode || "").trim();
+  if (!code) return { valid: true };
+
+  const coupon = await storage.getDiscountCodeByCode(code);
+  if (!coupon) return { valid: false, status: 400, error: "كود الخصم غير موجود أو غير صالح" };
+
+  if (String(coupon.code).toLowerCase() === "qahwa-card") {
+    if (!orderData.customerId) {
+      return { valid: false, status: 400, error: "يجب تسجيل الدخول لاستخدام خصم بطاقة كلوني" };
+    }
+    const customer = await storage.getCustomer(String(orderData.customerId));
+    if (!customer) return { valid: false, status: 400, error: "العميل غير موجود" };
+  }
+
+  const evaluation = evaluateCouponForCart(orderData.items, coupon as any);
+  if (!evaluation.valid) {
+    return {
+      valid: false,
+      status: evaluation.error === "usage_limit" ? 409 : 400,
+      error: couponValidationMessage(evaluation.error, Number(coupon.minPurchase)),
+    };
+  }
+
+  const submittedAmount = Number(orderData.discountAmount);
+  if (!Number.isFinite(submittedAmount) || Math.abs(submittedAmount - evaluation.discountAmount) > 0.02) {
+    return {
+      valid: false,
+      status: 409,
+      error: "تغير مبلغ الخصم. أعد تطبيق الكوبون قبل إتمام الطلب.",
+    };
+  }
+
+  orderData.discountCode = coupon.code;
+  orderData.discountPercentage = Number(coupon.discountPercentage) || 0;
+  orderData.discountAmount = evaluation.discountAmount;
+  return { valid: true, coupon, discountAmount: evaluation.discountAmount };
 }
 
 // ─── High-Performance Coffee Items Cache ─────────────────────────────────────
@@ -1504,6 +1547,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         body.branchId = branchResolution.branchId;
       }
 
+      const couponCheck = await validateCouponForSubmittedOrder(body);
+      if (!couponCheck.valid) {
+        return res.status(couponCheck.status).json({ error: couponCheck.error, code: "INVALID_COUPON" });
+      }
+
       const mappedPaymentMethod = paymentMethodMap[body.paymentMethod] || body.paymentMethod || 'other';
       if (isBackdatedOrder && !['cash', 'pos', 'pos-network', 'split', 'mada'].includes(mappedPaymentMethod)) {
         return res.status(400).json({ error: "الطلبات السابقة تُسجل بوسيلة دفع يدوية فقط، ولا تبدأ عملية دفع إلكترونية" });
@@ -1695,6 +1743,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           console.warn(`[GIFT-CARD-ROLLBACK] Restored ${deducted} to card ${giftCardCode} after order creation failure`);
         }
         throw createErr;
+      }
+      if (couponCheck.coupon) {
+        await storage.incrementDiscountCodeUsage(couponCheck.coupon.code).catch((usageErr) => {
+          console.error("[DISCOUNT] Failed to record coupon usage:", usageErr);
+        });
       }
       const serializedOrder = serializeDoc(order);
       cache.invalidate('live-orders:');
@@ -5530,6 +5583,10 @@ export async function registerRoutes(app: Express): Promise<Server> {
           code: branchResolution.code,
         });
       }
+      const couponCheck = await validateCouponForSubmittedOrder(orderData);
+      if (!couponCheck.valid) {
+        return res.status(couponCheck.status).json({ error: couponCheck.error, code: "INVALID_COUPON" });
+      }
       const safeOrderData = {
         ...orderData,
         tenantId,
@@ -5830,6 +5887,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           console.error("[confirm-payment-order] Order creation failed:", createErr);
           return res.status(500).json({ error: "تم الدفع لكن تعذر حفظ الطلب؛ أعد التحقق لإكمال التأكيد بأمان." });
         }
+      }
+      if (record.orderData?.discountCode) {
+        await storage.incrementDiscountCodeUsage(record.orderData.discountCode).catch((usageErr) => {
+          console.error("[DISCOUNT] Failed to record paid-order coupon usage:", usageErr);
+        });
       }
 
       const serializedOrder = serializeDoc(order);
@@ -8555,7 +8617,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(400).json({ error: "Discount code is inactive" });
       }
 
-      const discountCode = await storage.incrementDiscountCodeUsage(id);
+      const discountCode = await storage.incrementDiscountCodeUsage(code.code);
       res.json(discountCode);
     } catch (error) {
       res.status(500).json({ error: "Failed to use discount code" });
@@ -8581,40 +8643,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
         });
       }
       
-      const isActive = Number(discountCode.isActive);
-      if (isActive === 0) {
-        return res.status(400).json({ 
-          valid: false,
-          error: "كود الخصم غير فعال"
-        });
-      }
-
-      // Check expiry
-      if (discountCode.expiryDate && new Date(discountCode.expiryDate) < new Date()) {
-        return res.status(400).json({
-          valid: false,
-          error: "كود الخصم منتهي الصلاحية"
-        });
-      }
-
-      // Check usage limit
-      if (discountCode.usageLimit && (discountCode.usageCount || 0) >= discountCode.usageLimit) {
-        return res.status(400).json({
-          valid: false,
-          error: "تم تجاوز حد الاستخدام لهذا الكود"
-        });
-      }
-
-      // Check min purchase
-      if (discountCode.minPurchase && amount && Number(amount) < discountCode.minPurchase) {
-        return res.status(400).json({
-          valid: false,
-          error: `الحد الأدنى للشراء لاستخدام هذا الكود هو ${discountCode.minPurchase}`
-        });
-      }
-      
       // Check if it's a permanent loyalty discount (qahwa-card)
-      if (discountCode.code === 'qahwa-card') {
+      if (String(discountCode.code).toLowerCase() === 'qahwa-card') {
         if (!customerId) {
           return res.status(400).json({ 
             valid: false,
@@ -8635,40 +8665,14 @@ export async function registerRoutes(app: Express): Promise<Server> {
         ? discountCode.productDiscounts.filter((rule: any) => rule?.productId)
         : [];
       const cartItems = Array.isArray(req.body.items) ? req.body.items : [];
-      const { calculateCouponDiscount } = await import("@shared/coupon-discounts");
-      let discountAmount: number;
-
-      if (productDiscounts.length > 0) {
-        if (cartItems.length === 0) {
-          return res.status(400).json({ valid: false, error: "أضف المنتجات للسلة قبل التحقق من هذا الكود" });
-        }
-        discountAmount = calculateCouponDiscount(
-          cartItems,
-          { discountPercentage: discountCode.discountPercentage, productDiscounts },
-          (item: any) => {
-            if (item.unitPrice !== undefined) return Number(item.unitPrice);
-            if (item.price !== undefined) return Number(item.price);
-            const quantity = Math.max(1, Number(item.quantity) || 1);
-            return Number(item.totalPrice || 0) / quantity;
-          },
-        );
-        if (discountAmount <= 0) {
-          return res.status(400).json({ valid: false, error: "هذا الكود لا ينطبق على المنتجات الموجودة في السلة" });
-        }
-      } else {
-        discountAmount = Math.max(0, Number(amount) || 0) * Number(discountCode.discountPercentage) / 100;
-        if (cartItems.length > 0) {
-          discountAmount = calculateCouponDiscount(
-            cartItems,
-            { discountPercentage: discountCode.discountPercentage },
-            (item: any) => {
-              if (item.unitPrice !== undefined) return Number(item.unitPrice);
-              if (item.price !== undefined) return Number(item.price);
-              const quantity = Math.max(1, Number(item.quantity) || 1);
-              return Number(item.totalPrice || 0) / quantity;
-            },
-          );
-        }
+      const evaluation = evaluateCouponForCart(cartItems, discountCode as any, {
+        amountFallback: Number(amount) || 0,
+      });
+      if (!evaluation.valid) {
+        return res.status(evaluation.error === "usage_limit" ? 409 : 400).json({
+          valid: false,
+          error: couponValidationMessage(evaluation.error, Number(discountCode.minPurchase)),
+        });
       }
 
       res.json({
@@ -8676,7 +8680,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         code: discountCode.code,
         discountPercentage: discountCode.discountPercentage,
         productDiscounts,
-        discountAmount: Math.round(discountAmount * 100) / 100,
+        discountAmount: evaluation.discountAmount,
         reason: discountCode.reason,
         id: discountCode._id
       });
