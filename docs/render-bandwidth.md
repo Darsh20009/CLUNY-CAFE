@@ -50,4 +50,4 @@ Render documentation:
 - [Outbound bandwidth and monthly usage](https://render.com/docs/outbound-bandwidth)
 - [Service metrics](https://render.com/docs/service-metrics)
 
-No Render account usage data was available during this code change, so the actual monthly service total remains to be measured in that dashboard. A hard cap or billing limit requires a host/account-level control and is outside this application-only change.
+The user-reported Render Outbound Bandwidth display was `0/9`. The screenshot context did not identify the time range or confirm that this is the workspace's month-to-date billing total, so treat it as the current graph reading, not proof of the full month's usage. To confirm the monthly total, check the workspace Billing page and record the Cluny service's month-to-date outbound usage there. A hard cap or billing limit requires a host/account-level control and is outside this application-only change.
