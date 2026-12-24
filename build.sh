@@ -1,10 +1,14 @@
 #!/bin/sh
-set -e
+set -eu
 
-# If npm ci failed and node_modules is missing — install packages as fallback
-if [ ! -f "node_modules/.bin/vite" ]; then
-  echo ">>> vite not found — running npm install as fallback..."
-  npm install --ignore-scripts
+if [ ! -x "node_modules/.bin/vite" ]; then
+  echo "ERROR: Vite is missing. Run 'npm ci --include=dev' before 'npm run build'." >&2
+  exit 1
+fi
+
+if [ ! -x "node_modules/.bin/esbuild" ]; then
+  echo "ERROR: esbuild is missing. Run 'npm ci --include=dev' before 'npm run build'." >&2
+  exit 1
 fi
 
 echo ">>> Running vite build..."

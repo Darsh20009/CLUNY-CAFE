@@ -5,7 +5,7 @@
   "type": "module",
   "license": "MIT",
   "engines": {
-    "node": "26.x"
+    "node": "20.20.x"
   },
   "scripts": {
     "dev": "NODE_ENV=development ./node_modules/.bin/tsx server/index.ts",

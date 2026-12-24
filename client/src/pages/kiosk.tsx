@@ -829,6 +829,8 @@ function ItemCard({ item, isAr, onAdd, highlight }: { item: KioskItem; isAr: boo
             src={item.image}
             alt={name}
             className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
+            loading="lazy"
+            decoding="async"
             onError={(e) => { (e.currentTarget as HTMLImageElement).style.display = "none"; }}
           />
         ) : (

@@ -212,6 +212,8 @@ function AutoImageSlider({ item, className = "", wrapperClassName = "", interval
             transition={{ duration: 0.45, ease: [0.25, 0.46, 0.45, 0.94] }}
             className={imgClass(hasImage, className)}
             alt={item.nameAr}
+            loading="lazy"
+            decoding="async"
             onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_IMG; }}
             style={{ position: "absolute", inset: 0 }}
           />
@@ -221,6 +223,8 @@ function AutoImageSlider({ item, className = "", wrapperClassName = "", interval
           src={src}
           className={imgClass(hasImage, className)}
           alt={item.nameAr}
+          loading="lazy"
+          decoding="async"
           onError={(e) => { (e.target as HTMLImageElement).src = DEFAULT_IMG; }}
         />
       )}

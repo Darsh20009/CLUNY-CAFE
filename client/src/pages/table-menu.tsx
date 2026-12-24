@@ -763,6 +763,8 @@ export default function TableMenuNew() {
                       src={item.imageUrl}
                       className="w-full h-full object-cover transition-transform duration-500 group-hover:scale-110"
                       alt={i18n.language === 'ar' ? item.nameAr : item.nameEn || item.nameAr}
+                      loading="lazy"
+                      decoding="async"
                       onError={(e) => {
                         const img = e.target as HTMLImageElement; img.src = "/images/brand-logo.png"; img.style.objectFit = "contain"; img.style.padding = "8px"; if (img.parentElement) img.parentElement.style.background = "#1a1a1a";
                       }}
@@ -809,6 +811,8 @@ export default function TableMenuNew() {
                         src={item.imageUrl}
                         className="w-full h-full object-cover group-hover:scale-110 transition-transform duration-500"
                         alt={i18n.language === 'ar' ? item.nameAr : item.nameEn || item.nameAr}
+                        loading="lazy"
+                        decoding="async"
                         onError={(e) => {
                           const img = e.target as HTMLImageElement; img.src = "/images/brand-logo.png"; img.style.objectFit = "contain"; img.style.padding = "8px"; if (img.parentElement) img.parentElement.style.background = "#1a1a1a";
                         }}
