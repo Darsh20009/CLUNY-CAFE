@@ -745,8 +745,14 @@ export default function AdminSettings() {
     });
   };
 
-  const { data: discountCodes = [], isLoading: codesLoading } = useQuery<any[]>({
-    queryKey: ["/api/discount-codes"],
+  const {
+    data: discountCodes = [],
+    isLoading: codesLoading,
+    isError: codesLoadFailed,
+    error: codesLoadError,
+    refetch: refetchCodes,
+  } = useQuery<any[]>({
+    queryKey: ["/api/discount-codes/manage"],
   });
 
   const [newCodeDialogOpen, setNewCodeDialogOpen] = useState(false);
@@ -763,7 +769,7 @@ export default function AdminSettings() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes/manage"] });
       setNewCodeDialogOpen(false);
       setNewCode("");
       setNewCodeType('percent');
@@ -783,7 +789,7 @@ export default function AdminSettings() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes/manage"] });
       toast({ title: tc("تم تحديث حالة الكود","Code status updated") });
     },
     onError: (error: Error) => {
@@ -797,7 +803,7 @@ export default function AdminSettings() {
       return res.json();
     },
     onSuccess: () => {
-      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes"] });
+      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes/manage"] });
       toast({ title: tc("تم تحديث ظهور الكود","Code visibility updated") });
     },
     onError: (error: Error) => {
@@ -3416,7 +3422,13 @@ export default function AdminSettings() {
             </div>
           </CardHeader>
           <CardContent className="p-3 sm:p-6">
-            {codesLoading ? (
+            {codesLoadFailed ? (
+              <AdminLoadError
+                title={tc("تعذر تحميل أكواد الخصم", "Could not load discount codes")}
+                error={codesLoadError}
+                onRetry={refetchCodes}
+              />
+            ) : codesLoading ? (
               <div className="flex items-center justify-center py-8">
                 <Loader2 className="w-6 h-6 animate-spin text-indigo-500" />
               </div>

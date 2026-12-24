@@ -8729,6 +8729,18 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // DISCOUNT CODE ROUTES
 
+  // Manager-only list: include inactive and hidden codes for administration.
+  app.get("/api/discount-codes/manage", requireAuth, requireManager, async (_req: AuthRequest, res) => {
+    try {
+      const { DiscountCodeModel } = await import("@shared/schema");
+      const codes = await DiscountCodeModel.find({}).sort({ createdAt: -1 }).lean();
+      res.json(codes);
+    } catch (error) {
+      console.error("Failed to fetch discount codes for management:", error);
+      res.status(500).json({ error: "Failed to fetch discount codes" });
+    }
+  });
+
   // Get all discount codes
   app.get("/api/discount-codes", async (req, res) => {
     try {
