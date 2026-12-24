@@ -9410,7 +9410,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
         console.error("[CUSTOMER_WHATSAPP_OTP] Guest order linking failed");
       }
 
-      req.session.customer = customerData;
+      (req.session as any).customer = customerData;
       await new Promise<void>((resolve, reject) => {
         req.session.save((error) => error ? reject(error) : resolve());
       });
