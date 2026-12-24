@@ -619,7 +619,9 @@ const apiLimiter = rateLimit({
 
 app.use("/api/employees/login", authLimiter);
 app.use("/api/customers/login", authLimiter);
+app.use("/api/customers/auth", authLimiter);
 app.use("/api/customers/register", authLimiter);
+app.use("/api/customers/whatsapp-otp", authLimiter);
 app.use("/api", apiLimiter);
 
 // 3. Enable gzip compression (level 9 = max ratio, reduces bandwidth ~60-70% on text)

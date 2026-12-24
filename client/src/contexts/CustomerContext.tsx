@@ -46,11 +46,19 @@ export function CustomerProvider({ children }: { children: ReactNode }) {
   const setCustomer = (newCustomer: Customer | null) => {
     setCustomerState(newCustomer);
     if (newCustomer) {
-      // Sync with customerStorage
-      if (!customerStorage.getProfile()) {
+      const normalizePhone = (phone: string) =>
+        phone.replace(/\D/g, '').replace(/^00966/, '').replace(/^966/, '').replace(/^0/, '');
+      const existingProfile = customerStorage.getProfile();
+      if (!existingProfile || normalizePhone(existingProfile.phone) !== normalizePhone(newCustomer.phone)) {
         customerStorage.registerCustomer(newCustomer.name, newCustomer.phone);
+      } else {
+        customerStorage.updateProfile({
+          name: newCustomer.name,
+          ...(newCustomer.email ? { email: newCustomer.email } : {}),
+        });
       }
-      
+      customerStorage.clearGuestInfo();
+      customerStorage.setGuestMode(false);
       localStorage.setItem("qahwa-customer", JSON.stringify(newCustomer));
       localStorage.setItem("currentCustomer", JSON.stringify(newCustomer));
     } else {

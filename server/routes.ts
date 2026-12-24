@@ -25,6 +25,7 @@ import {
   ReferralModel, 
   NotificationModel, 
   CustomerModel, 
+  CustomerWhatsAppOTPChallengeModel,
   TableModel, 
   CafeModel, 
   AccountingSnapshotModel, 
@@ -9070,6 +9071,361 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   // CUSTOMER ROUTES
 
+  const normalizeWhatsAppCustomerPhone = (value: unknown): string =>
+    String(value ?? "")
+      .replace(/\D/g, "")
+      .replace(/^00966/, "")
+      .replace(/^966/, "")
+      .replace(/^0/, "");
+  const customerPhoneVariants = (phone: string): string[] => [
+    phone,
+    `0${phone}`,
+    `+966${phone}`,
+    `966${phone}`,
+  ];
+  const whatsappOtpPhoneHash = (phone: string, secret: string): string =>
+    crypto.createHmac("sha256", secret).update(`customer-phone:${phone}`).digest("hex");
+  const whatsappOtpCodeHash = (phoneHash: string, code: string, secret: string): string =>
+    crypto.createHmac("sha256", secret).update(`customer-login:${phoneHash}:${code}`).digest("hex");
+  const whatsappOtpHashMatches = (expectedHash: string, phoneHash: string, code: string, secret: string): boolean => {
+    const expected = Buffer.from(expectedHash, "hex");
+    const supplied = Buffer.from(whatsappOtpCodeHash(phoneHash, code, secret), "hex");
+    return expected.length === supplied.length && expected.length > 0 && crypto.timingSafeEqual(expected, supplied);
+  };
+  const findCustomerByWhatsAppPhone = (phone: string) =>
+    CustomerModel.findOne({ phone: { $in: customerPhoneVariants(phone) } });
+
+  app.post("/api/customers/whatsapp-otp/request", async (req, res) => {
+    try {
+      const phone = normalizeWhatsAppCustomerPhone(req.body?.phone);
+      if (!/^5\d{8}$/.test(phone)) {
+        return res.status(400).json({ error: "أدخل رقم جوال سعودي صحيحًا يبدأ بـ 5 ويتكون من 9 أرقام" });
+      }
+
+      const apiKey = process.env.QIROX_WHATSAPP_API_KEY;
+      const hashSecret = process.env.SESSION_SECRET;
+      const endpoint = process.env.QIROX_WHATSAPP_API_URL
+        || "https://qiroxstudio.online/api/v1/projects/6b18712d0f93927d30901b97/whatsapp";
+      let endpointUrl: URL;
+      try {
+        endpointUrl = new URL(endpoint);
+      } catch {
+        return res.status(503).json({ error: "خدمة التحقق عبر WhatsApp غير مهيأة" });
+      }
+      if (
+        !apiKey?.startsWith("qrx_project_whatsapp_")
+        || !hashSecret
+        || endpointUrl.protocol !== "https:"
+        || endpointUrl.hostname !== "qiroxstudio.online"
+      ) {
+        return res.status(503).json({ error: "خدمة التحقق عبر WhatsApp غير مهيأة" });
+      }
+
+      const now = new Date();
+      const sendWindowMs = 15 * 60 * 1000;
+      const resendDelayMs = 60 * 1000;
+      const maxSendsPerWindow = 3;
+      const otpPhoneHash = whatsappOtpPhoneHash(phone, hashSecret);
+      const previous = await CustomerWhatsAppOTPChallengeModel.findOne({ phoneHash: otpPhoneHash }).lean();
+
+      if (previous?.lockedUntil && new Date(previous.lockedUntil).getTime() > now.getTime()) {
+        return res.status(429).json({ error: "تم إيقاف المحاولات مؤقتًا. حاول بعد قليل." });
+      }
+      if (previous?.lastSentAt) {
+        const resendAfter = new Date(previous.lastSentAt).getTime() + resendDelayMs;
+        if (resendAfter > now.getTime()) {
+          return res.status(429).json({
+            error: "انتظر قليلًا قبل طلب رمز جديد",
+            retryAfterSeconds: Math.ceil((resendAfter - now.getTime()) / 1000),
+          });
+        }
+      }
+
+      const priorWindowStart = previous?.sendWindowStartedAt
+        ? new Date(previous.sendWindowStartedAt).getTime()
+        : 0;
+      const resetSendWindow = !previous || now.getTime() - priorWindowStart >= sendWindowMs;
+      const nextSendCount = resetSendWindow ? 1 : (Number(previous?.sendCount) || 0) + 1;
+      if (nextSendCount > maxSendsPerWindow) {
+        return res.status(429).json({ error: "تم تجاوز عدد طلبات الرمز. حاول بعد 15 دقيقة." });
+      }
+
+      const code = String(crypto.randomInt(0, 1_000_000)).padStart(6, "0");
+      const codeHash = whatsappOtpCodeHash(otpPhoneHash, code, hashSecret);
+      const expiresAt = new Date(now.getTime() + 5 * 60 * 1000);
+      const purgeAt = new Date(now.getTime() + 24 * 60 * 60 * 1000);
+      let challenge: any;
+
+      if (previous) {
+        challenge = await CustomerWhatsAppOTPChallengeModel.findOneAndUpdate(
+          { _id: previous._id, revision: Number(previous.revision) || 0 },
+          {
+            $set: {
+              codeHash,
+              expiresAt,
+              purgeAt,
+              attemptCount: 0,
+              sendCount: nextSendCount,
+              sendWindowStartedAt: resetSendWindow ? now : previous.sendWindowStartedAt,
+              lastSentAt: now,
+              resendAllowedAt: new Date(now.getTime() + resendDelayMs),
+              revision: (Number(previous.revision) || 0) + 1,
+            },
+            $unset: { lockedUntil: 1, usedAt: 1 },
+          },
+          { new: true },
+        ).lean();
+        if (!challenge) {
+          return res.status(429).json({ error: "تم طلب رمز للتو. انتظر قليلًا ثم حاول مجددًا." });
+        }
+      } else {
+        try {
+          challenge = await CustomerWhatsAppOTPChallengeModel.create({
+            phoneHash: otpPhoneHash,
+            codeHash,
+            expiresAt,
+            purgeAt,
+            attemptCount: 0,
+            sendCount: 1,
+            sendWindowStartedAt: now,
+            lastSentAt: now,
+            resendAllowedAt: new Date(now.getTime() + resendDelayMs),
+            revision: 1,
+          });
+        } catch (error: any) {
+          if (error?.code === 11000) {
+            return res.status(429).json({ error: "تم طلب رمز للتو. انتظر قليلًا ثم حاول مجددًا." });
+          }
+          throw error;
+        }
+      }
+
+      try {
+        const providerResponse = await fetch(endpointUrl, {
+          method: "POST",
+          headers: {
+            Authorization: `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+            "Idempotency-Key": crypto.randomUUID(),
+          },
+          body: JSON.stringify({
+            recipient: { phone: `+966${phone}`, name: "عميل CLUNY" },
+            platformName: "CLUNY CAFE",
+            clientName: "CLUNY CAFE",
+            code,
+            message: `رمز التحقق لتسجيل الدخول إلى CLUNY CAFE هو: ${code}. صالح لمدة 5 دقائق.`,
+          }),
+          signal: AbortSignal.timeout(10000),
+        });
+        if (!providerResponse.ok) {
+          await CustomerWhatsAppOTPChallengeModel.updateOne(
+            { _id: challenge._id, codeHash },
+            { $set: { codeHash: "", expiresAt: now } },
+          );
+          console.error(`[CUSTOMER_WHATSAPP_OTP] Qirox returned HTTP ${providerResponse.status}`);
+          return res.status(502).json({ error: "تعذر إرسال رمز التحقق. حاول مرة أخرى بعد قليل." });
+        }
+      } catch (error: any) {
+        await CustomerWhatsAppOTPChallengeModel.updateOne(
+          { _id: challenge._id, codeHash },
+          { $set: { codeHash: "", expiresAt: now } },
+        ).catch(() => undefined);
+        console.error("[CUSTOMER_WHATSAPP_OTP] Qirox request failed", {
+          name: error?.name || "Error",
+        });
+        return res.status(502).json({ error: "تعذر إرسال رمز التحقق. حاول مرة أخرى بعد قليل." });
+      }
+
+      return res.json({
+        success: true,
+        message: "إذا كان الرقم صحيحًا، سيصلك رمز التحقق عبر WhatsApp",
+        expiresInSeconds: 300,
+        resendAfterSeconds: 60,
+      });
+    } catch (error) {
+      console.error("[CUSTOMER_WHATSAPP_OTP] Request failed", error);
+      return res.status(500).json({ error: "تعذر بدء تسجيل الدخول. حاول مرة أخرى." });
+    }
+  });
+
+  app.post("/api/customers/whatsapp-otp/verify", async (req, res) => {
+    try {
+      const phone = normalizeWhatsAppCustomerPhone(req.body?.phone);
+      const code = String(req.body?.code ?? "");
+      const name = String(req.body?.name ?? "").trim();
+      if (!/^5\d{8}$/.test(phone)) {
+        return res.status(400).json({ error: "رقم الجوال أو رمز التحقق غير صحيح" });
+      }
+
+      const hashSecret = process.env.SESSION_SECRET;
+      if (!hashSecret) {
+        return res.status(503).json({ error: "خدمة التحقق غير مهيأة" });
+      }
+      const otpPhoneHash = whatsappOtpPhoneHash(phone, hashSecret);
+      const challenge = await CustomerWhatsAppOTPChallengeModel.findOne({ phoneHash: otpPhoneHash }).lean();
+      const now = new Date();
+      if (
+        !challenge
+        || !challenge.codeHash
+        || challenge.usedAt
+        || new Date(challenge.expiresAt).getTime() <= now.getTime()
+      ) {
+        return res.status(400).json({ error: "رمز التحقق غير صحيح أو منتهي الصلاحية" });
+      }
+      if (challenge.lockedUntil && new Date(challenge.lockedUntil).getTime() > now.getTime()) {
+        return res.status(429).json({ error: "تم إيقاف المحاولات مؤقتًا. اطلب رمزًا جديدًا لاحقًا." });
+      }
+      if ((Number(challenge.attemptCount) || 0) >= 5) {
+        return res.status(429).json({ error: "تم تجاوز المحاولات. اطلب رمزًا جديدًا بعد قليل." });
+      }
+
+      const codeIsValid = /^\d{6}$/.test(code)
+        && whatsappOtpHashMatches(challenge.codeHash, otpPhoneHash, code, hashSecret);
+      if (!codeIsValid) {
+        const updatedChallenge = await CustomerWhatsAppOTPChallengeModel.findOneAndUpdate(
+          {
+            _id: challenge._id,
+            codeHash: challenge.codeHash,
+            attemptCount: { $lt: 5 },
+            expiresAt: { $gt: now },
+            usedAt: { $exists: false },
+            $or: [
+              { lockedUntil: { $exists: false } },
+              { lockedUntil: null },
+              { lockedUntil: { $lte: now } },
+            ],
+          },
+          { $inc: { attemptCount: 1 } },
+          { new: true },
+        ).lean();
+        if (updatedChallenge && updatedChallenge.attemptCount >= 5) {
+          await CustomerWhatsAppOTPChallengeModel.updateOne(
+            { _id: challenge._id, codeHash: challenge.codeHash, attemptCount: { $gte: 5 } },
+            { $set: { lockedUntil: new Date(now.getTime() + 15 * 60 * 1000) } },
+          );
+          return res.status(429).json({ error: "انتهت المحاولات. اطلب رمزًا جديدًا بعد قليل." });
+        }
+        return res.status(400).json({ error: "رمز التحقق غير صحيح أو منتهي الصلاحية" });
+      }
+
+      let customer = await findCustomerByWhatsAppPhone(phone);
+      if (!customer && name.length < 2) {
+        return res.json({
+          success: false,
+          requiresName: true,
+          message: "أدخل اسمك لإنشاء حساب جديد",
+        });
+      }
+      if (!customer && (name.length > 80 || /[\u0000-\u001f]/.test(name))) {
+        return res.status(400).json({ error: "الاسم غير صالح" });
+      }
+
+      const consumed = await CustomerWhatsAppOTPChallengeModel.findOneAndUpdate(
+        {
+          _id: challenge._id,
+          codeHash: challenge.codeHash,
+          expiresAt: { $gt: now },
+          attemptCount: { $lt: 5 },
+          usedAt: { $exists: false },
+          $or: [
+            { lockedUntil: { $exists: false } },
+            { lockedUntil: null },
+            { lockedUntil: { $lte: now } },
+          ],
+        },
+        { $set: { usedAt: now } },
+        { new: true },
+      ).lean();
+      if (!consumed) {
+        return res.status(400).json({ error: "رمز التحقق غير صحيح أو تم استخدامه مسبقًا" });
+      }
+
+      let isNewCustomer = false;
+      if (!customer) {
+        try {
+          customer = await CustomerModel.create({
+            phone,
+            name,
+            registeredBy: "self",
+            isPasswordSet: 0,
+          });
+          isNewCustomer = true;
+        } catch (error: any) {
+          if (error?.code === 11000) {
+            customer = await findCustomerByWhatsAppPhone(phone);
+          } else {
+            throw error;
+          }
+        }
+      }
+      if (!customer) {
+        return res.status(500).json({ error: "تعذر إنشاء الحساب. اطلب رمزًا جديدًا وحاول مرة أخرى." });
+      }
+
+      const customerData: any = serializeDoc(customer);
+      const customerId = String(customerData.id || customerData._id || "");
+      delete customerData.password;
+
+      if (isNewCustomer) {
+        try {
+          const existingCard = await LoyaltyCardModel.findOne({
+            phoneNumber: { $in: customerPhoneVariants(phone) },
+          }).lean();
+          if (!existingCard) {
+            await storage.createLoyaltyCard({
+              customerName: customerData.name,
+              phoneNumber: phone,
+              cardNumber: `QC${Date.now().toString(36).toUpperCase()}${crypto.randomBytes(3).toString("hex").toUpperCase()}`,
+              qrToken: nanoid(12),
+              customerId,
+            } as any);
+          }
+        } catch (cardError) {
+          console.error("[CUSTOMER_WHATSAPP_OTP] Loyalty card creation failed");
+        }
+      }
+
+      try {
+        await OrderModel.updateMany(
+          {
+            $and: [
+              {
+                $or: [
+                  { customerPhone: { $in: customerPhoneVariants(phone) } },
+                  { "customerInfo.customerPhone": { $in: customerPhoneVariants(phone) } },
+                ],
+              },
+              {
+                $or: [
+                  { customerId: null },
+                  { customerId: { $exists: false } },
+                  { customerId: "" },
+                ],
+              },
+            ],
+          },
+          { $set: { customerId } },
+        );
+      } catch {
+        console.error("[CUSTOMER_WHATSAPP_OTP] Guest order linking failed");
+      }
+
+      req.session.customer = customerData;
+      await new Promise<void>((resolve, reject) => {
+        req.session.save((error) => error ? reject(error) : resolve());
+      });
+      return res.json({ success: true, customer: customerData });
+    } catch (error: any) {
+      if (error?.code === 11000) {
+        return res.status(409).json({ error: "حدث تعارض في إنشاء الحساب. حاول تسجيل الدخول مجددًا." });
+      }
+      console.error("[CUSTOMER_WHATSAPP_OTP] Verification failed", {
+        name: error?.name || "Error",
+      });
+      return res.status(500).json({ error: "تعذر إكمال تسجيل الدخول. حاول مرة أخرى." });
+    }
+  });
+
   // Customer registration - إنشاء حساب جديد
   app.post("/api/customers/register", async (req, res) => {
     try {
@@ -9591,7 +9947,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   // Customer authentication (legacy - for backward compatibility)
   app.post("/api/customers/auth", async (req, res) => {
     try {
-      const { phone, name, password } = req.body;
+      const { phone, password } = req.body;
 
       if (!phone) {
         return res.status(400).json({ error: "Phone number required" });
@@ -9617,18 +9973,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(401).json({ error: "Invalid credentials" });
       }
 
-      // Legacy behavior: get or create customer without password
-      let customer = await storage.getCustomerByPhone(cleanPhone);
-      if (customer) {
-        const { password: _, ...customerData } = customer;
-        const serialized = serializeDoc(customerData);
-        // Set customer in session
-        (req.session as any).customer = serialized;
-        return res.json(serialized);
-      }
-
-      // For new registrations, require password
-      return res.status(400).json({ error: "Please use /api/customers/register for new accounts" });
+      // Do not create a customer session from a phone number alone.
+      return res.status(401).json({
+        error: "يلزم رمز تحقق WhatsApp أو كلمة المرور لتسجيل الدخول",
+        requiresWhatsAppOtp: true,
+      });
     } catch (error) {
       res.status(500).json({ error: "Authentication failed" });
     }

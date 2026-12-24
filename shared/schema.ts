@@ -548,6 +548,48 @@ const CustomerSchema = new Schema<ICustomer>({
 
 export const CustomerModel = mongoose.model<ICustomer>("Customer", CustomerSchema);
 
+// WhatsApp login keeps only an HMAC verifier, never the plaintext one-time code.
+// The phone is also represented by an HMAC so challenge documents do not expose it.
+export interface ICustomerWhatsAppOTPChallenge extends Document {
+  phoneHash: string;
+  codeHash: string;
+  expiresAt: Date;
+  purgeAt: Date;
+  attemptCount: number;
+  sendCount: number;
+  sendWindowStartedAt: Date;
+  lastSentAt: Date;
+  resendAllowedAt: Date;
+  lockedUntil?: Date;
+  usedAt?: Date;
+  revision: number;
+  createdAt: Date;
+  updatedAt: Date;
+}
+
+const CustomerWhatsAppOTPChallengeSchema = new Schema<ICustomerWhatsAppOTPChallenge>({
+  phoneHash: { type: String, required: true },
+  codeHash: { type: String, required: true },
+  expiresAt: { type: Date, required: true },
+  purgeAt: { type: Date, required: true },
+  attemptCount: { type: Number, default: 0 },
+  sendCount: { type: Number, default: 0 },
+  sendWindowStartedAt: { type: Date, required: true },
+  lastSentAt: { type: Date, required: true },
+  resendAllowedAt: { type: Date, required: true },
+  lockedUntil: { type: Date },
+  usedAt: { type: Date },
+  revision: { type: Number, default: 0 },
+}, { timestamps: true });
+
+CustomerWhatsAppOTPChallengeSchema.index({ phoneHash: 1 }, { unique: true });
+CustomerWhatsAppOTPChallengeSchema.index({ purgeAt: 1 }, { expireAfterSeconds: 0 });
+
+export const CustomerWhatsAppOTPChallengeModel = mongoose.model<ICustomerWhatsAppOTPChallenge>(
+  "CustomerWhatsAppOTPChallenge",
+  CustomerWhatsAppOTPChallengeSchema,
+);
+
 // ---------------- Appointment System ----------------
 export interface IAppointment extends Document {
   id: string;
