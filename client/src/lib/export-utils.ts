@@ -40,8 +40,11 @@ export function exportToCSV(data: any[], filename: string) {
   link.setAttribute("download", filename);
   link.style.visibility = "hidden";
   document.body.appendChild(link);
-  link.click();
-  document.body.removeChild(link);
+  try {
+    link.click();
+  } finally {
+    link.remove();
+  }
 }
 
 export function exportToPDF(

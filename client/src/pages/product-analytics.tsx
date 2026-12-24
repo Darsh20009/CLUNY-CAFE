@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { brand } from "@/lib/brand";
+import { printHtmlDocumentInPage } from "@/lib/print-utils";
 
 const ARABIC_MONTHS = ["يناير","فبراير","مارس","أبريل","مايو","يونيو","يوليو","أغسطس","سبتمبر","أكتوبر","نوفمبر","ديسمبر"];
 const CHANNEL_LABELS: Record<string, string> = { pos: "POS كاشير", online: "طلب إلكتروني", delivery: "توصيل", takeaway: "تيك أواي", dine_in: "داخل المقهى" };
@@ -48,12 +49,7 @@ export default function ProductAnalyticsPage() {
   const handlePrint = () => {
     const content = printRef.current?.innerHTML;
     if (!content) return;
-    const win = document.createElement("iframe");
-    win.style.cssText = "position:fixed;top:-9999px;left:-9999px;width:800px;height:1px";
-    document.body.appendChild(win);
-    const doc = win.contentDocument!;
-    doc.open();
-    doc.write(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>تقرير منتج</title>
+    printHtmlDocumentInPage(`<!DOCTYPE html><html dir="rtl" lang="ar"><head><meta charset="utf-8"><title>تقرير منتج</title>
     <style>
       *{box-sizing:border-box;font-family:'Tajawal',Arial,sans-serif}
       body{margin:0;padding:20px;color:#111;background:#fff}
@@ -72,10 +68,7 @@ export default function ProductAnalyticsPage() {
       .section{margin-top:20px;break-inside:avoid}
       .section-title{font-size:15px;font-weight:700;color:#2D9B6E;border-right:4px solid #2D9B6E;padding-right:8px;margin-bottom:10px}
       .footer{text-align:center;font-size:11px;color:#999;margin-top:24px;border-top:1px solid #eee;padding-top:10px}
-    </style></head><body>${content}<script>window.onload=function(){window.print();}</script></body></html>`);
-    doc.close();
-    win.addEventListener("afterprint", () => document.body.removeChild(win));
-    setTimeout(() => { try { document.body.removeChild(win); } catch {} }, 30000);
+    </style></head><body>${content}</body></html>`, 800);
   };
 
   const selectedProduct = detail?.item;

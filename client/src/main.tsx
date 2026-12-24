@@ -59,30 +59,8 @@ if (import.meta.env.DEV && 'serviceWorker' in navigator) {
 
 // Register Service Worker for PWA
 if (import.meta.env.PROD && 'serviceWorker' in navigator) {
-  // Capture whether a SW was already controlling this page BEFORE we register.
-  // If null → first install (no reload needed).
-  // If non-null → there was an old SW → any controller change means a real update.
-  const hadController = !!navigator.serviceWorker.controller;
-
   navigator.serviceWorker.register('/sw.js').then((registration) => {
     console.log('ServiceWorker registration successful');
-
-    registration.addEventListener('updatefound', () => {
-      const newWorker = registration.installing;
-      if (newWorker) {
-        newWorker.addEventListener('statechange', () => {
-          // Only show "update available" banner if this is a real update
-          // (an old SW was already running), not a first-time install.
-          if (
-            newWorker.state === 'activated' &&
-            navigator.serviceWorker.controller &&
-            hadController
-          ) {
-            window.dispatchEvent(new CustomEvent('sw-update-available'));
-          }
-        });
-      }
-    });
 
     // Check for SW updates every 30 minutes
     setInterval(() => {
@@ -92,33 +70,19 @@ if (import.meta.env.PROD && 'serviceWorker' in navigator) {
     console.log('SW registration failed: ', registrationError);
   });
 
-  // Do not interrupt an active checkout when a new service worker takes control.
-  // The update notifier lets staff reload at a safe moment.
-  let updateNoticeSent = false;
-  navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (!updateNoticeSent && hadController) {
-      updateNoticeSent = true;
-      window.dispatchEvent(new CustomEvent('sw-update-available'));
-    }
-  });
 }
 
 // ── Deploy-detection heartbeat (independent of the service worker) ─────────
-// sw.js only re-installs when ITS OWN file bytes change — an ordinary code
-// deploy (new POS/print fixes etc.) only changes the hashed JS/CSS bundle,
-// which never touches sw.js. That means the SW's controllerchange reload
-// above does NOT fire for most deploys. A POS tablet that stays open for
-// days would then silently keep running the OLD bundle forever, even though
-// the fix was shipped — this is a known trust-breaking failure mode for
-// always-on devices. The heartbeat compares a build ID from a small,
-// no-cache version file instead of parsing HTML, and tells staff when the
-// running bundle is stale. It never reloads during an active sale.
+// Service-worker activation does not guarantee that this page's already
+// loaded JavaScript bundle has changed. This heartbeat compares a build ID
+// from a small, no-cache version file instead of parsing HTML, and tells staff
+// when the running bundle is stale. It never reloads during an active sale.
 if (import.meta.env.PROD) {
-  const currentBuildId = import.meta.env.VITE_BUILD_ID || "unknown";
+  const currentBuildId = import.meta.env.VITE_BUILD_ID;
   let checkInFlight = false;
   let notifiedBuildId: string | null = null;
   const checkForNewDeploy = async () => {
-    if (checkInFlight) return;
+    if (checkInFlight || !currentBuildId || currentBuildId === "unknown") return;
     checkInFlight = true;
     try {
       const res = await fetch(`/version.json?check=${Date.now()}`, {
@@ -130,6 +94,7 @@ if (import.meta.env.PROD) {
       const latestBuildId = typeof latest.version === "string" ? latest.version : null;
       if (
         latestBuildId &&
+        latestBuildId !== "unknown" &&
         latestBuildId !== currentBuildId &&
         latestBuildId !== notifiedBuildId
       ) {

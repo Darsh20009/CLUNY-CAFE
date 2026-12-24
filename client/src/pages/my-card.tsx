@@ -174,7 +174,12 @@ export default function MyCardPage() {
       const blobUrl = URL.createObjectURL(new Blob([blob], { type: "application/vnd.apple.pkpass" }));
       const a = document.createElement("a");
       a.href = blobUrl; a.download = "cluny-loyalty.pkpass"; a.style.display = "none";
-      document.body.appendChild(a); a.click(); document.body.removeChild(a);
+      document.body.appendChild(a);
+      try {
+        a.click();
+      } finally {
+        a.remove();
+      }
       setTimeout(() => URL.revokeObjectURL(blobUrl), 8000);
       toast({
         title: tc("✅ تم التحميل", "✅ Downloaded"),

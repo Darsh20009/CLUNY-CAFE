@@ -167,7 +167,12 @@ async function _loadInvoiceSettings() {
 }
 
 // ── iframe-based print queue (never touches the main page DOM during print) ──
-let _printQueue: Array<{ html: string; paperWidth: string; isFullDoc: boolean }> = [];
+let _printQueue: Array<{
+  html: string;
+  paperWidth: string;
+  isFullDoc: boolean;
+  renderWidth?: number;
+}> = [];
 let _isPrinting = false;
 let _printWatchdog: ReturnType<typeof setTimeout> | null = null;
 
@@ -328,7 +333,12 @@ function _buildFullDoc(html: string, paperWidth: string): string {
  * Desktop/iOS strategy (iframe):
  *   Still uses a hidden iframe so desktop printing is completely isolated.
  */
-async function _printDirectAsync(html: string, paperWidth: string, isFullDoc: boolean): Promise<void> {
+async function _printDirectAsync(
+  html: string,
+  paperWidth: string,
+  isFullDoc: boolean,
+  requestedRenderWidth?: number,
+): Promise<void> {
   const fullHtml = isFullDoc ? html : _buildFullDoc(html, paperWidth);
 
   // ── Android: use no-iframe approach ─────────────────────────────────────────
@@ -339,7 +349,7 @@ async function _printDirectAsync(html: string, paperWidth: string, isFullDoc: bo
   // ── Desktop / iOS: hidden iframe approach ───────────────────────────────────
   const iframe = document.createElement('iframe');
   iframe.setAttribute('aria-hidden', 'true');
-  const renderWidth = paperWidth === '58mm' ? 220 : 302;
+  const renderWidth = requestedRenderWidth ?? (paperWidth === '58mm' ? 220 : 302);
   iframe.style.cssText = `position:fixed;top:-9999px;left:-9999px;width:${renderWidth}px;height:1px;border:none;opacity:0;pointer-events:none;overflow:hidden;`;
   document.body.appendChild(iframe);
 
@@ -384,8 +394,8 @@ function _drainPrintQueue() {
   if (_isPrinting || _printQueue.length === 0) return;
   _isPrinting = true;
   _armPrintWatchdog();
-  const { html, paperWidth, isFullDoc } = _printQueue.shift()!;
-  _printDirectAsync(html, paperWidth, isFullDoc)
+  const { html, paperWidth, isFullDoc, renderWidth } = _printQueue.shift()!;
+  _printDirectAsync(html, paperWidth, isFullDoc, renderWidth)
     .catch(err => console.warn('[Print] Error:', err))
     .finally(() => {
       _clearPrintWatchdog();
@@ -440,6 +450,12 @@ function openPrintWindow(html: string, _title: string, config: PrintConfig = {})
 export function printHtmlInPage(html: string, paperWidth: string = '80mm'): void {
   // receipt-invoice sends raw HTML fragments (not full documents)
   _printQueue.push({ html, paperWidth, isFullDoc: false });
+  _drainPrintQueue();
+}
+
+/** Print a complete document without attaching a frame to the React page tree. */
+export function printHtmlDocumentInPage(html: string, renderWidth = 800): void {
+  _printQueue.push({ html, paperWidth: '80mm', isFullDoc: true, renderWidth });
   _drainPrintQueue();
 }
 

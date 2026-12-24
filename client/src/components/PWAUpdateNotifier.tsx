@@ -1,15 +1,23 @@
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import { Button } from "@/components/ui/button";
 import { RefreshCw, X } from "lucide-react";
 
 export function PWAUpdateNotifier() {
   const [showUpdate, setShowUpdate] = useState(false);
   const [availableVersion, setAvailableVersion] = useState<string | null>(null);
+  const dismissedVersion = useRef<string | null>(null);
 
   useEffect(() => {
     const handleUpdate = (event: Event) => {
-      const detail = (event as CustomEvent<{ availableVersion?: string }>).detail;
-      setAvailableVersion(detail?.availableVersion?.slice(0, 7) ?? null);
+      const detail = (event as CustomEvent<{
+        currentVersion?: string;
+        availableVersion?: string;
+      }>).detail;
+      const rawVersion = detail?.availableVersion;
+      if (typeof rawVersion !== "string") return;
+      const version = rawVersion.trim();
+      if (!version || version === detail.currentVersion || version === dismissedVersion.current) return;
+      setAvailableVersion(version.slice(0, 7));
       setShowUpdate(true);
     };
 
@@ -46,7 +54,10 @@ export function PWAUpdateNotifier() {
             تحديث
           </Button>
           <button
-            onClick={() => setShowUpdate(false)}
+            onClick={() => {
+              dismissedVersion.current = availableVersion;
+              setShowUpdate(false);
+            }}
             className="p-1 rounded-full hover:bg-white/20 transition-colors"
             data-testid="button-dismiss-update"
           >
