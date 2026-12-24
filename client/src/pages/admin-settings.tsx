@@ -761,6 +761,10 @@ export default function AdminSettings() {
   const [newCodeValue, setNewCodeValue] = useState(10);
   const [newCodeMaxUses, setNewCodeMaxUses] = useState(100);
   const [newCodeVisible, setNewCodeVisible] = useState(false);
+  const [editingDiscountCode, setEditingDiscountCode] = useState<any | null>(null);
+  const [editDiscountPercentage, setEditDiscountPercentage] = useState(10);
+  const [editDiscountReason, setEditDiscountReason] = useState("");
+  const [editDiscountUsageLimit, setEditDiscountUsageLimit] = useState("");
   const [showAppGuide, setShowAppGuide] = useState(false);
 
   const createCodeMutation = useMutation({
@@ -810,6 +814,47 @@ export default function AdminSettings() {
       toast({ title: tc("خطأ","Error"), description: error.message, variant: "destructive" });
     },
   });
+
+  const updateDiscountCodeMutation = useMutation({
+    mutationFn: async () => {
+      if (!editingDiscountCode) throw new Error(tc("اختر كوداً لتعديله", "Choose a code to edit"));
+      const res = await apiRequest("PATCH", `/api/discount-codes/${editingDiscountCode._id || editingDiscountCode.id}`, {
+        discountPercentage: editDiscountPercentage,
+        reason: editDiscountReason.trim(),
+        usageLimit: editDiscountUsageLimit ? Number(editDiscountUsageLimit) : null,
+      });
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes/manage"] });
+      setEditingDiscountCode(null);
+      toast({ title: tc("تم حفظ تعديلات كود الخصم", "Discount code changes saved") });
+    },
+    onError: (error: Error) => {
+      toast({ title: tc("تعذر تعديل كود الخصم", "Could not update discount code"), description: error.message, variant: "destructive" });
+    },
+  });
+
+  const deleteDiscountCodeMutation = useMutation({
+    mutationFn: async (id: string) => {
+      const res = await apiRequest("DELETE", `/api/discount-codes/${id}`, {});
+      return res.json();
+    },
+    onSuccess: () => {
+      queryClient.invalidateQueries({ queryKey: ["/api/discount-codes/manage"] });
+      toast({ title: tc("تم حذف كود الخصم", "Discount code deleted") });
+    },
+    onError: (error: Error) => {
+      toast({ title: tc("تعذر حذف كود الخصم", "Could not delete discount code"), description: error.message, variant: "destructive" });
+    },
+  });
+
+  const startEditingDiscountCode = (code: any) => {
+    setEditingDiscountCode(code);
+    setEditDiscountPercentage(Number(code.discountPercentage ?? 0));
+    setEditDiscountReason(String(code.reason || ""));
+    setEditDiscountUsageLimit(code.usageLimit ? String(code.usageLimit) : "");
+  };
 
   const handleCreateCode = () => {
     createCodeMutation.mutate({
@@ -3454,7 +3499,9 @@ export default function AdminSettings() {
                         <span className="font-mono font-bold text-sm" dir="ltr">{dc.code}</span>
                         <div className="flex items-center gap-2 mt-1 flex-wrap">
                           <Badge variant="secondary" className="text-[10px]">
-                            {dc.discountType === 'percent' ? `${dc.value}%` : `${dc.value} ${tc("ريال","SAR")}`}
+                            {dc.discountType === 'amount'
+                              ? `${dc.value} ${tc("ريال","SAR")}`
+                              : `${dc.value ?? dc.discountPercentage ?? 0}%`}
                           </Badge>
                           {dc.usageCount !== undefined && (
                             <span className="text-[10px] text-muted-foreground">
@@ -3484,12 +3531,98 @@ export default function AdminSettings() {
                         />
                       </div>
                     </div>
+                    <div className="flex items-center gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        onClick={() => startEditingDiscountCode(dc)}
+                        data-testid={`button-edit-discount-code-${dc._id || dc.id}`}
+                      >
+                        <Pencil className="w-4 h-4 ml-1" />
+                        {tc("تعديل", "Edit")}
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        className="text-destructive hover:text-destructive"
+                        disabled={deleteDiscountCodeMutation.isPending}
+                        onClick={() => {
+                          if (window.confirm(tc(`هل تريد حذف كود الخصم ${dc.code} نهائياً؟`, `Permanently delete discount code ${dc.code}?`))) {
+                            deleteDiscountCodeMutation.mutate(dc._id || dc.id);
+                          }
+                        }}
+                        data-testid={`button-delete-discount-code-${dc._id || dc.id}`}
+                      >
+                        {deleteDiscountCodeMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin" /> : <Trash2 className="w-4 h-4" />}
+                        <span className="sr-only">{tc("حذف", "Delete")}</span>
+                      </Button>
+                    </div>
                   </div>
                 ))}
               </div>
             )}
           </CardContent>
         </Card>
+        <Dialog open={!!editingDiscountCode} onOpenChange={(open) => !open && setEditingDiscountCode(null)}>
+          <DialogContent className="font-ibm-arabic">
+            <DialogHeader>
+              <DialogTitle>{tc("تعديل كود الخصم", "Edit Discount Code")}</DialogTitle>
+              <DialogDescription>
+                {tc("الكود:", "Code:")} <span className="font-mono" dir="ltr">{editingDiscountCode?.code}</span>
+              </DialogDescription>
+            </DialogHeader>
+            <div className="space-y-4 py-2">
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-discount-percentage">{tc("نسبة الخصم (%)", "Discount percentage (%)")}</Label>
+                <Input
+                  id="edit-discount-percentage"
+                  type="number"
+                  min={0}
+                  max={100}
+                  value={editDiscountPercentage}
+                  onChange={(event) => setEditDiscountPercentage(Number(event.target.value))}
+                  data-testid="input-edit-discount-percentage"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-discount-reason">{tc("سبب الخصم", "Discount reason")}</Label>
+                <Input
+                  id="edit-discount-reason"
+                  value={editDiscountReason}
+                  onChange={(event) => setEditDiscountReason(event.target.value)}
+                  data-testid="input-edit-discount-reason"
+                />
+              </div>
+              <div className="space-y-1.5">
+                <Label htmlFor="edit-discount-usage-limit">{tc("حد الاستخدام (اختياري)", "Usage limit (optional)")}</Label>
+                <Input
+                  id="edit-discount-usage-limit"
+                  type="number"
+                  min={1}
+                  value={editDiscountUsageLimit}
+                  onChange={(event) => setEditDiscountUsageLimit(event.target.value)}
+                  placeholder={tc("بدون حد", "No limit")}
+                  data-testid="input-edit-discount-usage-limit"
+                />
+              </div>
+            </div>
+            <DialogFooter>
+              <Button variant="outline" onClick={() => setEditingDiscountCode(null)}>
+                {tc("إلغاء", "Cancel")}
+              </Button>
+              <Button
+                onClick={() => updateDiscountCodeMutation.mutate()}
+                disabled={updateDiscountCodeMutation.isPending || !editDiscountReason.trim() || editDiscountPercentage < 0 || editDiscountPercentage > 100}
+                data-testid="button-save-discount-code-edits"
+              >
+                {updateDiscountCodeMutation.isPending && <Loader2 className="w-4 h-4 animate-spin ml-2" />}
+                {tc("حفظ التعديلات", "Save changes")}
+              </Button>
+            </DialogFooter>
+          </DialogContent>
+        </Dialog>
       </div>
       )}
 

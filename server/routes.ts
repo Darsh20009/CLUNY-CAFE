@@ -8820,12 +8820,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/discount-codes/:id", requireAuth, async (req: AuthRequest, res) => {
     try {
       const { id } = req.params;
-      const { isActive, visibleToCustomers, employeeId, discountPercentage, reason, productDiscounts, usageLimit } = req.body;
-
-      // Require employee ID for authorization
-      if (!employeeId) {
-        return res.status(401).json({ error: "Employee authentication required" });
-      }
+      const { isActive, visibleToCustomers, discountPercentage, reason, productDiscounts, usageLimit } = req.body;
 
       // Verify the discount code exists
       const existingCode = await storage.getDiscountCode(id);
@@ -8833,13 +8828,12 @@ export async function registerRoutes(app: Express): Promise<Server> {
         return res.status(404).json({ error: "Discount code not found" });
       }
 
-      // Ownership check: code creator OR an admin/manager/owner may update.
-      // The 'admin' string is the legacy marker used by admin-settings UI.
-      const sessionEmp: any = (req as any).session?.employee || (req as any).employee;
+      // Only the authenticated code owner or an elevated manager may update.
+      const sessionEmp: any = req.employee;
       const sessionRole = sessionEmp?.role || '';
       const elevatedRoles = ['admin', 'owner', 'manager', 'branch_manager'];
-      const isElevated = elevatedRoles.includes(sessionRole) || employeeId === 'admin';
-      if (existingCode.employeeId !== employeeId && !isElevated) {
+      const isElevated = elevatedRoles.includes(sessionRole);
+      if (existingCode.employeeId !== sessionEmp?.id && !isElevated) {
         return res.status(403).json({ error: "Unauthorized: You can only update your own discount codes" });
       }
 
@@ -8909,16 +8903,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
 
   app.delete("/api/discount-codes/:id", requireAuth, async (req: AuthRequest, res) => {
     try {
-      const { employeeId } = req.body || {};
-      if (!employeeId) return res.status(401).json({ error: "Employee authentication required" });
-
       const existingCode = await storage.getDiscountCode(req.params.id);
       if (!existingCode) return res.status(404).json({ error: "Discount code not found" });
 
-      const sessionEmp: any = (req as any).session?.employee || (req as any).employee;
+      const sessionEmp: any = req.employee;
       const elevatedRoles = ["admin", "owner", "manager", "branch_manager"];
-      const isElevated = elevatedRoles.includes(sessionEmp?.role || "") || employeeId === "admin";
-      if (existingCode.employeeId !== employeeId && !isElevated) {
+      const isElevated = elevatedRoles.includes(sessionEmp?.role || "");
+      if (existingCode.employeeId !== sessionEmp?.id && !isElevated) {
         return res.status(403).json({ error: "Unauthorized: You can only delete your own discount codes" });
       }
 
