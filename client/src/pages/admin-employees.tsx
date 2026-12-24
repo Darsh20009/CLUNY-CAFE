@@ -15,6 +15,7 @@ import {
 } from "@/components/ui/select";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { useToast } from "@/hooks/use-toast";
+import { AdminLoadError } from "@/components/admin-load-error";
 
 interface Employee {
   id: string;
@@ -142,11 +143,11 @@ export default function AdminEmployees() {
 
   const [branchId, setBranchId] = useState('');
 
-  const { data: employees = [], refetch } = useQuery({
+  const { data: employees = [], refetch, isError: employeesLoadFailed, error: employeesLoadError } = useQuery({
     queryKey: ['/api/employees'],
   });
 
-  const { data: branches = [] } = useQuery<{ id: string; nameAr: string }[]>({
+  const { data: branches = [], refetch: refetchBranches, isError: branchesLoadFailed, error: branchesLoadError } = useQuery<{ id: string; nameAr: string }[]>({
     queryKey: ['/api/branches'],
   });
 
@@ -318,6 +319,20 @@ export default function AdminEmployees() {
           {tc("إضافة موظف", "Add Employee")}
         </Button>
       </div>
+      {employeesLoadFailed && (
+        <AdminLoadError
+          title={tc("تعذر تحميل قائمة الموظفين", "Could not load employees")}
+          error={employeesLoadError}
+          onRetry={refetch}
+        />
+      )}
+      {branchesLoadFailed && (
+        <AdminLoadError
+          title={tc("تعذر تحميل قائمة الفروع", "Could not load branches")}
+          error={branchesLoadError}
+          onRetry={refetchBranches}
+        />
+      )}
 
       {(showAddForm || editingId) && (
         <Card className="border-primary/30 bg-background dark:bg-accent/10">

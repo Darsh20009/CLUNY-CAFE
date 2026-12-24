@@ -2,6 +2,7 @@ import { useState, useCallback } from 'react';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { useTranslate } from "@/lib/useTranslate";
 import { queryClient, apiRequest } from "@/lib/queryClient";
+import { AdminLoadError } from "@/components/admin-load-error";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -114,16 +115,16 @@ export default function AdminBranches() {
     setGeofenceBoundary(points);
   }, []);
 
-  const { data: branches = [], isLoading } = useQuery<Branch[]>({
+  const { data: branches = [], isLoading, isError: branchesLoadFailed, error: branchesLoadError, refetch: refetchBranches } = useQuery<Branch[]>({
     queryKey: ['/api/branches'],
   });
 
-  const { data: branchStats = [] } = useQuery<BranchStats[]>({
+  const { data: branchStats = [], isError: statsLoadFailed, error: statsLoadError, refetch: refetchStats } = useQuery<BranchStats[]>({
     queryKey: ['/api/branches/stats'],
     refetchInterval: 30000,
   });
 
-  const { data: employees = [] } = useQuery<Employee[]>({
+  const { data: employees = [], isError: employeesLoadFailed, error: employeesLoadError, refetch: refetchEmployees } = useQuery<Employee[]>({
     queryKey: ['/api/employees'],
   });
 
@@ -423,6 +424,9 @@ export default function AdminBranches() {
           {tc("إضافة فرع جديد", "Add New Branch")}
         </Button>
       </div>
+      {branchesLoadFailed && <AdminLoadError title={tc("تعذر تحميل الفروع", "Could not load branches")} error={branchesLoadError} onRetry={refetchBranches} />}
+      {statsLoadFailed && <AdminLoadError title={tc("تعذر تحميل إحصائيات الفروع", "Could not load branch statistics")} error={statsLoadError} onRetry={refetchStats} />}
+      {employeesLoadFailed && <AdminLoadError title={tc("تعذر تحميل قائمة الموظفين", "Could not load employees")} error={employeesLoadError} onRetry={refetchEmployees} />}
 
       {/* ═══ Summary KPIs ═══ */}
       <div className="grid grid-cols-2 md:grid-cols-4 gap-4">

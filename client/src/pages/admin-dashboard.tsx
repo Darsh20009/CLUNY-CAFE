@@ -17,7 +17,8 @@ import SarIcon from "@/components/sar-icon";
 import DashboardAnalyticsPanel from "@/components/dashboard-analytics-panel";
 import TopProductsWidget from "@/components/top-products-widget";
 import { useTranslate } from "@/lib/useTranslate";
-import { apiRequest } from "@/lib/queryClient";
+import { apiRequest, getErrorMessage } from "@/lib/queryClient";
+import { AdminLoadError } from "@/components/admin-load-error";
 
 const COLORS = ["#2D9B6E", "#3b82f6", "#f59e0b", "#ec4899", "#8b5cf6", "#06b6d4"];
 
@@ -26,15 +27,20 @@ export default function AdminDashboard() {
   const tc = useTranslate();
   const [aiInsights, setAiInsights] = useState<string[]>([]);
   const [loadingInsights, setLoadingInsights] = useState(false);
+  const [insightsError, setInsightsError] = useState<string | null>(null);
 
   useEffect(() => {
     document.title = tc("لوحة تحكم الإدارة", "Admin Dashboard") + " - CLUNY CAFE";
   }, []);
 
-  const { data: employees = [] } = useQuery<any[]>({ queryKey: ['/api/employees'] });
-  const { data: orders = [] } = useQuery<any[]>({ queryKey: ['/api/orders'] });
-  const { data: attendance = [] } = useQuery<any[]>({ queryKey: ['/api/attendance'], retry: false });
-  const { data: leaveRequests = [] } = useQuery<any[]>({ queryKey: ['/api/leave-requests'], retry: false });
+  const employeesQuery = useQuery<any[]>({ queryKey: ['/api/employees'] });
+  const ordersQuery = useQuery<any[]>({ queryKey: ['/api/orders'] });
+  const attendanceQuery = useQuery<any[]>({ queryKey: ['/api/attendance'], retry: false });
+  const leaveRequestsQuery = useQuery<any[]>({ queryKey: ['/api/leave-requests'], retry: false });
+  const employees = Array.isArray(employeesQuery.data) ? employeesQuery.data : [];
+  const orders = Array.isArray(ordersQuery.data) ? ordersQuery.data : [];
+  const attendance = Array.isArray(attendanceQuery.data) ? attendanceQuery.data : [];
+  const leaveRequests = Array.isArray(leaveRequestsQuery.data) ? leaveRequestsQuery.data : [];
   const today = new Date();
   today.setHours(0, 0, 0, 0);
 
@@ -115,14 +121,16 @@ export default function AdminDashboard() {
 
   const fetchInsights = async () => {
     setLoadingInsights(true);
+    setInsightsError(null);
     try {
       const res = await apiRequest("GET", "/api/ai/insights");
       const data = await res.json();
       if (Array.isArray(data.insights)) {
         setAiInsights(data.insights.map((i: any) => i.text || i.content || String(i)));
       }
-    } catch {
+    } catch (error) {
       setAiInsights([]);
+      setInsightsError(getErrorMessage(error, tc("تعذر تحميل الرؤى", "Could not load insights")));
     } finally {
       setLoadingInsights(false);
     }
@@ -158,6 +166,10 @@ export default function AdminDashboard() {
 
   return (
     <div className="px-4 lg:px-6 py-5 space-y-5 pb-6">
+          {employeesQuery.isError && <AdminLoadError title={tc("تعذر تحميل الموظفين", "Could not load employees")} error={employeesQuery.error} onRetry={employeesQuery.refetch} />}
+          {ordersQuery.isError && <AdminLoadError title={tc("تعذر تحميل الطلبات", "Could not load orders")} error={ordersQuery.error} onRetry={ordersQuery.refetch} />}
+          {attendanceQuery.isError && <AdminLoadError title={tc("تعذر تحميل سجلات الحضور", "Could not load attendance")} error={attendanceQuery.error} onRetry={attendanceQuery.refetch} />}
+          {leaveRequestsQuery.isError && <AdminLoadError title={tc("تعذر تحميل طلبات الإجازة", "Could not load leave requests")} error={leaveRequestsQuery.error} onRetry={leaveRequestsQuery.refetch} />}
 
           {/* KPI Cards */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
@@ -314,6 +326,11 @@ export default function AdminDashboard() {
                 </div>
               </CardHeader>
               <CardContent className="px-5 pb-4 space-y-2.5">
+                {insightsError && (
+                  <div role="alert" className="rounded-lg border border-amber-200 bg-amber-50 p-3 text-xs text-amber-900 dark:border-amber-900/50 dark:bg-amber-950/20 dark:text-amber-200">
+                    {insightsError}
+                  </div>
+                )}
                 {loadingInsights ? (
                   <div className="flex items-center gap-2 text-muted-foreground text-xs py-4">
                     <Brain className="w-4 h-4 animate-pulse text-primary" />

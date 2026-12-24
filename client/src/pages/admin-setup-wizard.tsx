@@ -4,6 +4,7 @@ import { useLocation } from "wouter";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { useTranslation } from "react-i18next";
+import { AdminLoadError } from "@/components/admin-load-error";
 
 function asList(value: any): any[] {
   if (Array.isArray(value)) return value;
@@ -84,6 +85,10 @@ export default function AdminSetupWizard() {
             {isAr ? "خطوات عملية تعتمد على بيانات النظام الحالية، ويمكنك إكمالها بالترتيب الذي يناسبك." : "A practical checklist based on current system data. Complete the steps in any order."}
           </p>
         </header>
+        {config.isError && <AdminLoadError title={isAr ? "تعذر تحميل إعدادات النشاط" : "Could not load business settings"} error={config.error} onRetry={config.refetch} />}
+        {branches.isError && <AdminLoadError title={isAr ? "تعذر تحميل الفروع" : "Could not load branches"} error={branches.error} onRetry={branches.refetch} />}
+        {products.isError && <AdminLoadError title={isAr ? "تعذر تحميل المنتجات" : "Could not load products"} error={products.error} onRetry={products.refetch} />}
+        {employees.isError && <AdminLoadError title={isAr ? "تعذر تحميل الموظفين" : "Could not load employees"} error={employees.error} onRetry={employees.refetch} />}
 
         <Card className="border-gray-200 bg-white shadow-sm">
           <CardContent className="p-5">

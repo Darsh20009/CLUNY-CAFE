@@ -26039,15 +26039,45 @@ ${existingIngredients ? `المكونات الحالية: ${existingIngredients}
   app.patch("/api/ecosystem/api-keys/:id", requireAuth, requireManager, async (req: AuthRequest, res) => {
     try {
       const { ApiKeyModel } = await import("@shared/schema");
-      const updated = await ApiKeyModel.findOneAndUpdate({ id: req.params.id }, { $set: req.body }, { new: true }).lean();
-      res.json(updated);
+      const tenantId = req.employee?.tenantId || 'demo-tenant';
+      const allowedFields = new Set(["name", "scopes", "rateLimit", "isActive", "expiresAt"]);
+      const updates = Object.fromEntries(
+        Object.entries(req.body || {}).filter(([field]) => allowedFields.has(field))
+      );
+      if (!Object.keys(updates).length) return res.status(400).json({ error: "No supported API key fields supplied" });
+      if (updates.name !== undefined && (typeof updates.name !== "string" || !updates.name.trim())) {
+        return res.status(400).json({ error: "A non-empty name is required" });
+      }
+      if (typeof updates.name === "string") updates.name = updates.name.trim();
+      const validScopes = new Set(API_SCOPES.map((scope: any) => scope.key));
+      if (updates.scopes !== undefined && (!Array.isArray(updates.scopes) || updates.scopes.length === 0 || updates.scopes.some((scope: unknown) => typeof scope !== "string" || !validScopes.has(scope)))) {
+        return res.status(400).json({ error: "At least one valid scope is required" });
+      }
+      if (updates.rateLimit !== undefined && (!Number.isInteger(updates.rateLimit) || Number(updates.rateLimit) < 1)) {
+        return res.status(400).json({ error: "rateLimit must be a positive integer" });
+      }
+      if (updates.isActive !== undefined && typeof updates.isActive !== "boolean") {
+        return res.status(400).json({ error: "isActive must be a boolean" });
+      }
+      const updated = await ApiKeyModel.findOneAndUpdate(
+        { id: req.params.id, $or: [{ tenantId }, { tenantId: { $exists: false } }] },
+        { $set: updates },
+        { new: true, runValidators: true }
+      ).lean();
+      if (!updated) return res.status(404).json({ error: "API key not found" });
+      res.json({ ...updated, keyHash: undefined });
     } catch (e: any) { res.status(500).json({ error: "Internal server error" }); }
   });
 
   app.delete("/api/ecosystem/api-keys/:id", requireAuth, requireManager, async (req: AuthRequest, res) => {
     try {
       const { ApiKeyModel } = await import("@shared/schema");
-      await ApiKeyModel.deleteOne({ id: req.params.id });
+      const tenantId = req.employee?.tenantId || 'demo-tenant';
+      const result = await ApiKeyModel.deleteOne({
+        id: req.params.id,
+        $or: [{ tenantId }, { tenantId: { $exists: false } }],
+      });
+      if (result.deletedCount === 0) return res.status(404).json({ error: "API key not found" });
       res.json({ success: true });
     } catch (e: any) { res.status(500).json({ error: "Internal server error" }); }
   });

@@ -2,6 +2,8 @@ import { useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useTranslate } from "@/lib/useTranslate";
 import { SarIcon } from "@/components/sar-icon";
+import { apiRequest } from "@/lib/queryClient";
+import { AdminLoadError } from "@/components/admin-load-error";
 import {
   CreditCard, CheckCircle2, XCircle, Clock, AlertTriangle,
   Users, Globe, Wifi, RefreshCw, Filter, ChevronLeft, ChevronRight,
@@ -112,13 +114,16 @@ export default function AdminPaymentLogs() {
     return new URLSearchParams(params).toString();
   };
 
-  const { data: logsData, isLoading: logsLoading, refetch: refetchLogs } = useQuery<PaymentLogsResponse>({
+  const { data: logsData, isLoading: logsLoading, refetch: refetchLogs, isError: logsLoadFailed, error: logsLoadError } = useQuery<PaymentLogsResponse>({
     queryKey: ["/api/admin/payment-logs", page, statusFilter, providerFilter, eventFilter, fromDate, toDate],
-    queryFn: () => fetch(`/api/admin/payment-logs?${buildQuery()}`).then(r => r.json()),
+    queryFn: async () => {
+      const response = await apiRequest("GET", `/api/admin/payment-logs?${buildQuery()}`);
+      return response.json();
+    },
     refetchInterval: 30000,
   });
 
-  const { data: sysStats, isLoading: sysLoading, refetch: refetchSys } = useQuery<SystemStats>({
+  const { data: sysStats, isLoading: sysLoading, refetch: refetchSys, isError: statsLoadFailed, error: statsLoadError } = useQuery<SystemStats>({
     queryKey: ["/api/admin/system-stats"],
     refetchInterval: 15000,
   });
@@ -149,6 +154,8 @@ export default function AdminPaymentLogs() {
           {tc("تحديث", "Refresh")}
         </Button>
       </div>
+      {logsLoadFailed && <AdminLoadError title={tc("تعذر تحميل سجل المدفوعات", "Could not load payment logs")} error={logsLoadError} onRetry={refetchLogs} />}
+      {statsLoadFailed && <AdminLoadError title={tc("تعذر تحميل حالة النظام", "Could not load system status")} error={statsLoadError} onRetry={refetchSys} />}
 
       {/* Tabs */}
       <div className="flex gap-1 p-1 bg-muted rounded-xl w-fit">

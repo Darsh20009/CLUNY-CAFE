@@ -12,6 +12,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest, queryClient } from "@/lib/queryClient";
 import { cn } from "@/lib/utils";
+import { AdminLoadError } from "@/components/admin-load-error";
 
 interface NotifItem {
   id?: string;
@@ -33,7 +34,7 @@ export default function AdminNotificationsPage() {
   const [broadcastForm, setBroadcastForm] = useState({ title: "", body: "", link: "/", target: "all" });
   const [userForm, setUserForm] = useState({ userId: "", userType: "customer", title: "", body: "", link: "/" });
 
-  const { data: notifications = [], isLoading, refetch } = useQuery<NotifItem[]>({
+  const { data: notifications = [], isLoading, refetch, isError: notificationsLoadFailed, error: notificationsLoadError } = useQuery<NotifItem[]>({
     queryKey: ["/api/notifications"],
     refetchInterval: 30000,
   });
@@ -127,6 +128,13 @@ export default function AdminNotificationsPage() {
             <Badge className="bg-red-500 text-white">{unreadCount} {tc("غير مقروء", "unread")}</Badge>
           )}
         </div>
+        {notificationsLoadFailed && (
+          <AdminLoadError
+            title={tc("تعذر تحميل سجل الإشعارات", "Could not load notifications")}
+            error={notificationsLoadError}
+            onRetry={refetch}
+          />
+        )}
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
           {/* Broadcast Notification */}

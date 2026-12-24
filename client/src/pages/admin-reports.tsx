@@ -15,6 +15,7 @@ import {
 } from 'lucide-react';
 import { apiRequest } from '@/lib/queryClient';
 import { useToast } from '@/hooks/use-toast';
+import { AdminLoadError } from "@/components/admin-load-error";
 import SarIcon from "@/components/sar-icon";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
@@ -36,15 +37,15 @@ export default function AdminReports() {
   const [timePeriod, setTimePeriod] = useState('month');
   const [selectedOrders, setSelectedOrders] = useState<string[]>([]);
 
-  const { data: orders = [], isLoading } = useQuery<any[]>({
+  const { data: orders = [], isLoading, isError: ordersLoadFailed, error: ordersLoadError, refetch: refetchOrders } = useQuery<any[]>({
     queryKey: ['/api/orders'],
   });
 
-  const { data: employees = [] } = useQuery<any[]>({
+  const { data: employees = [], isError: employeesLoadFailed, error: employeesLoadError, refetch: refetchEmployees } = useQuery<any[]>({
     queryKey: ['/api/employees'],
   });
 
-  const { data: coffeeItems = [] } = useQuery<any[]>({
+  const { data: coffeeItems = [], isError: itemsLoadFailed, error: itemsLoadError, refetch: refetchItems } = useQuery<any[]>({
     queryKey: ['/api/coffee-items'],
   });
 
@@ -60,7 +61,14 @@ export default function AdminReports() {
     onSuccess: () => {
       refetchConfig();
       toast({ title: tc("تم تحديث الإعدادات", "Settings updated") });
-    }
+    },
+    onError: (error: Error) => {
+      toast({
+        title: tc("تعذر حفظ الإعدادات", "Could not save settings"),
+        description: error.message,
+        variant: "destructive",
+      });
+    },
   });
 
   // ── Real period calculations ──────────────────────────────────────────────
@@ -325,6 +333,9 @@ export default function AdminReports() {
           </Button>
         </div>
       </div>
+      {ordersLoadFailed && <AdminLoadError title={tc("تعذر تحميل بيانات الطلبات", "Could not load order data")} error={ordersLoadError} onRetry={refetchOrders} />}
+      {employeesLoadFailed && <AdminLoadError title={tc("تعذر تحميل بيانات الموظفين", "Could not load employee data")} error={employeesLoadError} onRetry={refetchEmployees} />}
+      {itemsLoadFailed && <AdminLoadError title={tc("تعذر تحميل المنتجات", "Could not load products")} error={itemsLoadError} onRetry={refetchItems} />}
 
       {/* Bulk actions */}
       {selectedOrders.length > 0 && (

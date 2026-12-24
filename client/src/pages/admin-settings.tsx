@@ -22,6 +22,7 @@ import { Switch } from "@/components/ui/switch";
 import { useLocation } from 'wouter';
 import { useQuery, useMutation } from '@tanstack/react-query';
 import { apiRequest, queryClient } from '@/lib/queryClient';
+import { AdminLoadError } from "@/components/admin-load-error";
 import {
   Select,
   SelectContent,
@@ -377,11 +378,11 @@ export default function AdminSettings() {
   const tc = useTranslate();
   const { toast } = useToast();
   const [, navigate] = useLocation();
-  const { data: config, isLoading } = useQuery<any>({
+  const { data: config, isLoading, isError: configLoadFailed, error: configLoadError, refetch: refetchConfig } = useQuery<any>({
     queryKey: ["/api/business-config"],
   });
 
-  const { data: menuCategories = [], isLoading: categoriesLoading } = useQuery<MenuCategory[]>({
+  const { data: menuCategories = [], isLoading: categoriesLoading, isError: categoriesLoadFailed, error: categoriesLoadError, refetch: refetchCategories } = useQuery<MenuCategory[]>({
     queryKey: ["/api/menu-categories"],
   });
 
@@ -395,7 +396,7 @@ export default function AdminSettings() {
     food: foodCategories.map(c => c.nameAr)
   });
 
-  const { data: pgConfig, isLoading: pgLoading } = useQuery<any>({
+  const { data: pgConfig, isLoading: pgLoading, isError: pgLoadFailed, error: pgLoadError, refetch: refetchPgConfig } = useQuery<any>({
     queryKey: ["/api/payment-gateway/config"],
   });
 
@@ -948,8 +949,22 @@ export default function AdminSettings() {
     );
   }
 
+  if (configLoadFailed) {
+    return (
+      <div className="p-4 sm:p-6">
+        <AdminLoadError
+          title={tc("تعذر تحميل الإعدادات الحالية؛ لم نعرض قيماً افتراضية قابلة للحفظ", "Could not load current settings; default values are not shown as saveable")}
+          error={configLoadError}
+          onRetry={refetchConfig}
+        />
+      </div>
+    );
+  }
+
   return (
     <div className="p-3 sm:p-6 space-y-4 sm:space-y-6 bg-white dark:bg-background min-h-screen" dir={tc('rtl','ltr')}>
+      {categoriesLoadFailed && <AdminLoadError title={tc("تعذر تحميل أقسام القائمة", "Could not load menu categories")} error={categoriesLoadError} onRetry={refetchCategories} />}
+      {pgLoadFailed && <AdminLoadError title={tc("تعذر تحميل إعدادات بوابة الدفع", "Could not load payment gateway settings")} error={pgLoadError} onRetry={refetchPgConfig} />}
 
       {/* Smart Delete Category Dialog */}
       <Dialog open={!!deletingCategory} onOpenChange={(open) => { if (!open) setDeletingCategory(null); }}>

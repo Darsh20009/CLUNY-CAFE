@@ -13,6 +13,7 @@ import {
 import { Separator } from "@/components/ui/separator";
 import { useToast } from "@/hooks/use-toast";
 import { apiRequest } from "@/lib/queryClient";
+import { AdminLoadError } from "@/components/admin-load-error";
 import {
   CheckCircle2, Loader2, Mail, Send, Wifi, XCircle,
   Server, RefreshCcw, FileBarChart, ShoppingBag, UserPlus, KeyRound, AlertTriangle,
@@ -68,11 +69,11 @@ export default function AdminEmail() {
   const [testTo, setTestTo] = useState("");
   const [testResult, setTestResult] = useState<{ ok: boolean; msg: string } | null>(null);
 
-  const { data: customers, isLoading: customersLoading } = useQuery<any[]>({
+  const { data: customers, isLoading: customersLoading, isError: customersLoadFailed, error: customersLoadError, refetch: refetchCustomers } = useQuery<any[]>({
     queryKey: ["/api/admin/customers-list"],
   });
 
-  const { data: health, isLoading: healthLoading, refetch: refetchHealth } = useQuery<HealthData>({
+  const { data: health, isLoading: healthLoading, refetch: refetchHealth, isError: healthLoadFailed, error: healthLoadError } = useQuery<HealthData>({
     queryKey: ["/api/email/health"],
     retry: false,
     staleTime: 60_000,
@@ -151,6 +152,8 @@ export default function AdminEmail() {
           <p className="text-sm text-muted-foreground">إدارة الإشعارات البريدية ومراقبة اتصال cPanel SMTP</p>
         </div>
       </div>
+      {customersLoadFailed && <AdminLoadError title="تعذر تحميل قائمة العملاء" error={customersLoadError} onRetry={refetchCustomers} />}
+      {healthLoadFailed && <AdminLoadError title="تعذر تحميل حالة البريد" error={healthLoadError} onRetry={refetchHealth} />}
 
       {/* ─── SMTP Status Card ─── */}
       <Card className={`border-2 ${health?.healthy ? "border-green-200 bg-green-50/30" : healthLoading ? "border-muted" : "border-red-200 bg-red-50/30"}`}>
