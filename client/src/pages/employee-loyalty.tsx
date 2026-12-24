@@ -39,6 +39,8 @@ export default function EmployeeLoyalty() {
   const [newCardPhone, setNewCardPhone] = useState("");
   const [pointsToAdd, setPointsToAdd] = useState("");
   const [pointsNote, setPointsNote] = useState("");
+  const [showRedeemDialog, setShowRedeemDialog] = useState(false);
+  const [selectedRewardProductId, setSelectedRewardProductId] = useState("");
 
   const { data: card, isLoading: lookupLoading, error: lookupError, refetch } = useQuery<any>({
     queryKey: ["/api/loyalty/lookup/phone", searchedPhone],
@@ -57,6 +59,20 @@ export default function EmployeeLoyalty() {
   const { data: settings } = useQuery<any>({
     queryKey: ["/api/public/loyalty-settings"],
   });
+  const { data: stampRewards, isLoading: stampRewardsLoading } = useQuery<any>({
+    queryKey: ["/api/loyalty/employee/stamp-reward-products", searchedPhone],
+    queryFn: async () => {
+      const cleanPhone = searchedPhone.replace(/\D/g, "").slice(-9);
+      const res = await fetch(`/api/loyalty/employee/stamp-reward-products/${cleanPhone}`, { credentials: "include" });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        throw new Error(data.error || tc("تعذّر جلب المنتجات", "Could not load products"));
+      }
+      return res.json();
+    },
+    enabled: !!searchedPhone && !!card,
+    staleTime: 15000,
+  });
   const pointsValueInSar = settings?.pointsValueInSar ?? 0.05;
   const pointsForFreeDrink = settings?.pointsForFreeDrink ?? 500;
 
@@ -74,30 +90,26 @@ export default function EmployeeLoyalty() {
     refetch();
   };
 
-  const addStampMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/loyalty/employee/add-stamp", { phone: searchedPhone });
-      return res.json();
+  const redeemCupMutation = useMutation({
+    mutationFn: async (productId: string) => {
+      const res = await apiRequest("POST", "/api/loyalty/employee/redeem-cup", {
+        phone: searchedPhone,
+        productId,
+        requestId: crypto.randomUUID(),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || tc("تعذّر استرداد المكافأة", "Could not redeem reward"));
+      return data;
     },
     onSuccess: (data) => {
       invalidateCard();
-      if (data.earnedFreeCup) {
-        toast({ title: tc("تهانينا!", "Congratulations!"), description: tc("حصل العميل على مشروب مجاني!", "Customer earned a free drink!") });
-      } else {
-        toast({ title: tc("✓ تم إضافة الطابع", "✓ Stamp Added"), description: `${tc("الطوابع:", "Stamps:")} ${data.card?.stamps ?? "-"} / 6` });
-      }
-    },
-    onError: (e: any) => toast({ variant: "destructive", title: tc("خطأ", "Error"), description: e.message }),
-  });
-
-  const redeemCupMutation = useMutation({
-    mutationFn: async () => {
-      const res = await apiRequest("POST", "/api/loyalty/employee/redeem-cup", { phone: searchedPhone });
-      return res.json();
-    },
-    onSuccess: () => {
-      invalidateCard();
-      toast({ title: tc("✓ تم استرداد المشروب المجاني", "✓ Free Drink Redeemed"), description: tc("يمكن للعميل الآن استلام مشروبه", "Customer can now collect their drink") });
+      queryClient.invalidateQueries({ queryKey: ["/api/loyalty/employee/stamp-reward-products", searchedPhone] });
+      setShowRedeemDialog(false);
+      setSelectedRewardProductId("");
+      toast({
+        title: tc("✓ تم استرداد المكافأة", "✓ Reward Redeemed"),
+        description: tc(`جهّز ${data.productName} للعميل`, `Prepare ${data.productName} for the customer`),
+      });
     },
     onError: (e: any) => toast({ variant: "destructive", title: tc("خطأ", "Error"), description: e.message }),
   });
@@ -147,7 +159,9 @@ export default function EmployeeLoyalty() {
     onError: (e: any) => toast({ variant: "destructive", title: tc("خطأ", "Error"), description: e.message }),
   });
 
-  const availableCups = card ? Math.max(0, (card.freeCupsEarned || 0) - (card.freeCupsRedeemed || 0)) : 0;
+  const availableCups = card
+    ? (stampRewards?.availableRewards ?? Math.max(0, (card.freeCupsEarned || 0) - (card.freeCupsRedeemed || 0) + Math.floor((card.stamps || 0) / 5)))
+    : 0;
   const tierCfg = card ? getTier(card.tier || "bronze") : null;
   const TierIcon = tierCfg?.icon;
 
@@ -232,7 +246,7 @@ export default function EmployeeLoyalty() {
                       <p className="text-[10px] text-muted-foreground">{((card.points || 0) * pointsValueInSar).toFixed(2)} <SarIcon size={10} /></p>
                     </div>
                     <div className="p-4 text-center">
-                      <p className="text-2xl font-black text-amber-600" data-testid="text-stamps">{card.stamps || 0} / 6</p>
+                      <p className="text-2xl font-black text-amber-600" data-testid="text-stamps">{Math.min(5, card.stamps || 0)} / 5</p>
                       <p className="text-xs text-muted-foreground mt-0.5">{tc("طوابع", "Stamps")}</p>
                     </div>
                     <div className="p-4 text-center">
@@ -245,18 +259,21 @@ export default function EmployeeLoyalty() {
                 </div>
 
                 <div className="bg-card border rounded-2xl p-4">
-                  <p className="text-xs font-semibold text-muted-foreground mb-3">{tc("طوابع المشروبات (6 طوابع = مشروب مجاني)", "Drink stamps (6 stamps = free drink)")}</p>
+                  <p className="text-xs font-semibold text-muted-foreground mb-3">{tc("خمسة أكواب مدفوعة، السادس مجاني", "Five paid cups, the sixth is free")}</p>
                   <div className="flex gap-2 justify-center">
                     {Array.from({ length: 6 }).map((_, i) => (
                       <div
                         key={i}
                         className={`w-10 h-10 rounded-full border-2 flex items-center justify-center ${
-                          i < (card.stamps || 0)
+                          i === 5 && availableCups > 0
+                            ? "bg-amber-100 border-amber-400 text-amber-700"
+                            : i < Math.min(5, card.stamps || 0)
                             ? "bg-primary border-primary text-white"
                             : "border-muted-foreground/30 text-muted-foreground/30"
                         }`}
+                        data-testid={`employee-stamp-slot-${i + 1}`}
                       >
-                        <Coffee className="w-5 h-5" />
+                        {i === 5 ? <Gift className="w-5 h-5" /> : <Coffee className="w-5 h-5" />}
                       </div>
                     ))}
                   </div>
@@ -264,19 +281,9 @@ export default function EmployeeLoyalty() {
 
                 <div className="grid grid-cols-2 gap-3">
                   <Button
-                    onClick={() => addStampMutation.mutate()}
-                    disabled={addStampMutation.isPending}
-                    className="h-14 gap-2 flex-col text-sm font-bold"
-                    data-testid="button-add-stamp"
-                  >
-                    {addStampMutation.isPending ? <Loader2 className="w-5 h-5 animate-spin" /> : <Coffee className="w-5 h-5" />}
-                    {tc("إضافة طابع", "Add Stamp")}
-                  </Button>
-
-                  <Button
                     onClick={() => setShowAddPointsDialog(true)}
                     variant="outline"
-                    className="h-14 gap-2 flex-col text-sm font-bold border-primary/40"
+                    className="h-14 gap-2 flex-col text-sm font-bold border-primary/40 col-span-2"
                     data-testid="button-add-points"
                   >
                     <Coins className="w-5 h-5 text-primary" />
@@ -284,7 +291,7 @@ export default function EmployeeLoyalty() {
                   </Button>
 
                   <Button
-                    onClick={() => redeemCupMutation.mutate()}
+                    onClick={() => setShowRedeemDialog(true)}
                     disabled={redeemCupMutation.isPending || availableCups <= 0}
                     variant={availableCups > 0 ? "default" : "outline"}
                     className={`h-14 gap-2 flex-col text-sm font-bold col-span-2 ${availableCups > 0 ? "bg-green-600 hover:bg-green-700" : ""}`}
@@ -371,6 +378,56 @@ export default function EmployeeLoyalty() {
             >
               {createCardMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : null}
               {tc("إنشاء البطاقة", "Create Card")}
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={showRedeemDialog} onOpenChange={(open) => {
+        setShowRedeemDialog(open);
+        if (!open) setSelectedRewardProductId("");
+      }}>
+        <DialogContent className="max-w-sm" data-testid="dialog-redeem-stamp-reward">
+          <DialogHeader>
+            <DialogTitle className="flex items-center gap-2">
+              <Gift className="w-5 h-5 text-green-600" />
+              {tc("اختر المنتج المجاني", "Choose the free product")}
+            </DialogTitle>
+          </DialogHeader>
+          <div className="space-y-3">
+            <p className="text-sm text-muted-foreground">
+              {tc("اختر منتجًا اشتراه العميل سابقًا من المنتجات المؤهلة.", "Choose a product the customer previously bought from the eligible products.")}
+            </p>
+            {stampRewardsLoading ? (
+              <div className="flex justify-center py-5"><Loader2 className="w-5 h-5 animate-spin" /></div>
+            ) : (stampRewards?.products || []).length ? (
+              <select
+                value={selectedRewardProductId}
+                onChange={(event) => setSelectedRewardProductId(event.target.value)}
+                className="w-full h-11 rounded-md border bg-background px-3"
+                data-testid="select-employee-stamp-reward"
+              >
+                <option value="">{tc("اختر المنتج", "Select a product")}</option>
+                {stampRewards.products.map((product: any) => (
+                  <option key={product.id} value={product.id}>
+                    {product.nameAr}{product.nameEn ? ` / ${product.nameEn}` : ""}
+                  </option>
+                ))}
+              </select>
+            ) : (
+              <p className="text-sm text-muted-foreground">{tc("لا توجد مشتريات مكتملة مؤهلة لهذا العميل.", "This customer has no completed eligible purchases.")}</p>
+            )}
+          </div>
+          <DialogFooter className="gap-2">
+            <Button variant="outline" onClick={() => setShowRedeemDialog(false)}>{tc("إلغاء", "Cancel")}</Button>
+            <Button
+              onClick={() => selectedRewardProductId && redeemCupMutation.mutate(selectedRewardProductId)}
+              disabled={!selectedRewardProductId || redeemCupMutation.isPending}
+              className="bg-green-600 hover:bg-green-700"
+              data-testid="button-confirm-stamp-reward"
+            >
+              {redeemCupMutation.isPending ? <Loader2 className="w-4 h-4 animate-spin ml-2" /> : <Gift className="w-4 h-4 ml-2" />}
+              {tc("تأكيد الاسترداد", "Confirm redemption")}
             </Button>
           </DialogFooter>
         </DialogContent>

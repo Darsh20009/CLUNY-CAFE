@@ -50,8 +50,12 @@ export function useLoyaltyCard(phoneNumber?: string) {
   const card = phoneNumber ? phoneCard : (cardList?.[0] ?? null);
   const cardLoading = phoneNumber ? phoneLoading : isLoading;
 
-  const availableFreeDrinks = card ? Math.max(0, (card.freeCupsEarned || 0) - (card.freeCupsRedeemed || 0)) : 0;
-  const stampsToNextFreeDrink = card ? Math.max(0, 6 - ((card.stamps || 0) % 6)) : 6;
+  const availableFreeDrinks = card
+    ? Math.max(0, (card.freeCupsEarned || 0) - (card.freeCupsRedeemed || 0) + Math.floor((card.stamps || 0) / 5))
+    : 0;
+  const stampsToNextFreeDrink = card
+    ? availableFreeDrinks > 0 ? 0 : Math.max(0, 5 - ((card.stamps || 0) % 5))
+    : 5;
 
   const updateCardInCache = (newCardData: Partial<LoyaltyCard>) => {
     // Update the customer loyalty cards cache

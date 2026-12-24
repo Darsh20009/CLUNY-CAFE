@@ -440,14 +440,17 @@ export class DBStorage implements IStorage {
     // Handle socialLinks specifically if they are being updated as a plain object
     const updateData: any = { ...updates, updatedAt: new Date() };
     
-    // If updates contains socialLinks, ensure we're not losing existing fields if it's partial
-    if (updates.socialLinks) {
+    // Preserve existing nested settings when a caller updates only part of them.
+    if (updates.socialLinks || updates.loyaltyConfig) {
       const currentConfig = await BusinessConfigModel.findOne({ tenantId });
-      const existingSocial = currentConfig?.socialLinks || {};
-      updateData.socialLinks = {
-        ...existingSocial,
-        ...updates.socialLinks
-      };
+      if (updates.socialLinks) {
+        const existingSocial = currentConfig?.socialLinks || {};
+        updateData.socialLinks = { ...existingSocial, ...updates.socialLinks };
+      }
+      if (updates.loyaltyConfig) {
+        const existingLoyalty = (currentConfig as any)?.loyaltyConfig || {};
+        updateData.loyaltyConfig = { ...existingLoyalty, ...updates.loyaltyConfig };
+      }
     }
 
     const config = await BusinessConfigModel.findOneAndUpdate(

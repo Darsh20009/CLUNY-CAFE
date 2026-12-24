@@ -4,7 +4,7 @@ import SarIcon from "@/components/sar-icon";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { ChevronRight, ArrowLeftRight, Star, Wallet } from "lucide-react";
+import { ChevronRight, ArrowLeftRight, Star, Wallet, Coffee, Gift } from "lucide-react";
 import ClunyCard from "@/components/ClunyCard";
 import { useCustomer } from "@/contexts/CustomerContext";
 import { useLocation } from "wouter";
@@ -29,6 +29,8 @@ export default function MyCardPage() {
   const [transferPhone, setTransferPhone] = useState("");
   const [transferPoints, setTransferPoints] = useState("");
   const [transferPin, setTransferPin] = useState("");
+  const [selectedRewardProductId, setSelectedRewardProductId] = useState("");
+  const [redeemedProductName, setRedeemedProductName] = useState("");
   const tc = useTranslate();
   const { i18n } = useTranslation();
   const brandGreen = brand.colors.primary.hex;
@@ -47,6 +49,40 @@ export default function MyCardPage() {
   const points = card?.points ?? 0;
   const pointsValueInSar = settings?.pointsValueInSar ?? 0.02;
   const sarValueNum = parseFloat((points * pointsValueInSar).toFixed(2));
+  const { data: stampRewards, isLoading: loadingStampRewards } = useQuery<any>({
+    queryKey: ["/api/customer/stamp-reward-products"],
+    enabled: !!customer && !!card,
+    staleTime: 15000,
+  });
+
+  const redeemStampRewardMutation = useMutation({
+    mutationFn: async () => {
+      if (!selectedRewardProductId) throw new Error(tc("اختر المنتج المجاني أولًا", "Choose a free product first"));
+      const response = await apiRequest("POST", "/api/customer/redeem-stamp-reward", {
+        productId: selectedRewardProductId,
+        requestId: crypto.randomUUID(),
+      });
+      const data = await response.json();
+      if (!response.ok) throw new Error(data.error || tc("تعذّر استرداد المكافأة", "Could not redeem reward"));
+      return data;
+    },
+    onSuccess: (data) => {
+      qc.invalidateQueries({ queryKey: ["/api/customer/loyalty-cards"] });
+      qc.invalidateQueries({ queryKey: ["/api/customer/stamp-reward-products"] });
+      qc.invalidateQueries({ queryKey: ["/api/customer/loyalty-transactions"] });
+      setSelectedRewardProductId("");
+      setRedeemedProductName(data.productName || "");
+      toast({
+        title: tc("تم استرداد المكافأة", "Reward redeemed"),
+        description: tc(`أظهر هذه الصفحة للكاشير لاستلام ${data.productName}`, `Show this page to the cashier to collect ${data.productName}`),
+      });
+    },
+    onError: (error: any) => toast({
+      title: tc("تعذّر استرداد المكافأة", "Could not redeem reward"),
+      description: error?.message || tc("حاول مرة أخرى", "Please try again"),
+      variant: "destructive",
+    }),
+  });
 
   useEffect(() => {
     const qrData = card?.qrToken || card?.cardNumber;
@@ -243,6 +279,107 @@ export default function MyCardPage() {
             customerName={customer?.name || card?.customerName}
           />
         </div>
+
+        <div className="px-4 mb-7">
+          <div
+            className="rounded-3xl p-5 overflow-hidden"
+            style={{
+              background: "linear-gradient(135deg, #153d2e 0%, #10241e 55%, #171710 100%)",
+              border: "1px solid rgba(194, 164, 96, 0.32)",
+              boxShadow: "0 18px 44px rgba(0,0,0,0.32)",
+            }}
+            data-testid="stamp-loyalty-card"
+          >
+            <div className="flex items-start justify-between gap-3">
+              <div>
+                <p style={{ color: "#e5c982", fontSize: 11, fontWeight: 800, margin: "0 0 5px" }}>
+                  {tc("بطاقة الأكواب", "Cup stamp card")}
+                </p>
+                <p style={{ color: "#fff", fontSize: 20, fontWeight: 900, margin: 0 }}>
+                  {tc("٥ أكواب مدفوعة، السادس مجانًا", "Buy 5 cups, get the 6th free")}
+                </p>
+              </div>
+              <Gift style={{ color: "#e5c982", width: 25, height: 25, flexShrink: 0 }} />
+            </div>
+            <div className="flex justify-between gap-2 mt-5" aria-label={tc("خمسة أختام ومكافأة", "Five stamps and a reward")}>
+              {Array.from({ length: 6 }).map((_, index) => {
+                const isReward = index === 5;
+                const filled = !isReward && index < Math.min(5, Number(card?.stamps) || 0);
+                return (
+                  <div
+                    key={index}
+                    className="flex-1 aspect-square max-w-12 rounded-full flex items-center justify-center"
+                    style={{
+                      background: isReward && (stampRewards?.availableRewards || 0) > 0
+                        ? "rgba(229,201,130,0.22)"
+                        : filled ? "rgba(229,201,130,0.20)" : "rgba(255,255,255,0.04)",
+                      border: `1.5px solid ${isReward || filled ? "#e5c982" : "rgba(255,255,255,0.2)"}`,
+                      color: isReward || filled ? "#e5c982" : "rgba(255,255,255,0.38)",
+                    }}
+                    data-testid={`stamp-slot-${index + 1}`}
+                  >
+                    {isReward ? <Gift className="w-5 h-5" /> : <Coffee className="w-5 h-5" />}
+                  </div>
+                );
+              })}
+            </div>
+            <p style={{ color: "rgba(255,255,255,0.72)", fontSize: 12, margin: "12px 0 0" }}>
+              {tc(`${Math.min(5, Number(card?.stamps) || 0)} من ٥ أختام`, `${Math.min(5, Number(card?.stamps) || 0)} of 5 stamps`)}
+              {(stampRewards?.availableRewards || 0) > 0
+                ? ` • ${tc(`${stampRewards.availableRewards} مكافأة جاهزة`, `${stampRewards.availableRewards} reward(s) ready`)}`
+                : ""}
+            </p>
+          </div>
+        </div>
+
+        {(stampRewards?.availableRewards || 0) > 0 && (
+          <div className="px-4 mb-7">
+            <div className="rounded-2xl p-4 space-y-3" style={{ background: "rgba(45,155,110,0.08)", border: "1px solid rgba(45,155,110,0.24)" }}>
+              <div>
+                <p className="font-bold text-white">{tc("اختر منتجًا اشتريته سابقًا", "Choose a product you bought before")}</p>
+                <p className="text-xs mt-1 text-white/55">{tc("استرداد المكافأة يسجل المنتج المختار على بطاقتك. اعرضه للكاشير عند الاستلام.", "Redeeming records your selected product on the card. Show it to the cashier when collecting.")}</p>
+              </div>
+              {loadingStampRewards ? (
+                <p className="text-sm text-white/55">{tc("جارٍ تحميل مشترياتك...", "Loading your purchases...")}</p>
+              ) : (stampRewards?.products || []).length ? (
+                <>
+                  <select
+                    value={selectedRewardProductId}
+                    onChange={(event) => setSelectedRewardProductId(event.target.value)}
+                    className="w-full h-12 rounded-xl px-3 bg-black/30 border border-white/15 text-white"
+                    data-testid="select-stamp-reward-product"
+                  >
+                    <option value="" className="text-black">{tc("اختر المنتج المجاني", "Choose the free product")}</option>
+                    {stampRewards.products.map((product: any) => (
+                      <option key={product.id} value={product.id} className="text-black">
+                        {product.nameAr}{product.nameEn ? ` / ${product.nameEn}` : ""}
+                      </option>
+                    ))}
+                  </select>
+                  <Button
+                    className="w-full h-12 font-bold"
+                    onClick={() => redeemStampRewardMutation.mutate()}
+                    disabled={!selectedRewardProductId || redeemStampRewardMutation.isPending}
+                    data-testid="button-redeem-stamp-reward"
+                  >
+                    {redeemStampRewardMutation.isPending ? tc("جارٍ الاسترداد...", "Redeeming...") : tc("استرداد المنتج المجاني", "Redeem free product")}
+                  </Button>
+                </>
+              ) : (
+                <p className="text-sm text-white/60">{tc("لا توجد مشتريات مكتملة مؤهلة للاختيار بعد.", "No completed eligible purchases are available to choose from yet.")}</p>
+              )}
+            </div>
+          </div>
+        )}
+        {redeemedProductName && (
+          <div className="px-4 mb-7" role="status" data-testid="stamp-reward-claim">
+            <div className="rounded-2xl p-4" style={{ background: "rgba(45,155,110,0.12)", border: "1px solid rgba(45,155,110,0.3)" }}>
+              <p className="font-bold text-white">{tc("مكافأتك جاهزة للاستلام", "Your reward is ready to collect")}</p>
+              <p className="text-sm mt-1 text-white/70">{redeemedProductName}</p>
+              <p className="text-xs mt-2 text-white/55">{tc("اعرض هذه الصفحة للكاشير عند استلام المنتج.", "Show this page to the cashier when collecting it.")}</p>
+            </div>
+          </div>
+        )}
 
         {/* ── QR Code ── */}
         {qrCodeUrl ? (

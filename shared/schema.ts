@@ -829,6 +829,7 @@ export interface IBusinessConfig extends Document {
   paymentGateway?: IPaymentGatewayConfig;
   loyaltyConfig?: {
     enabled?: boolean;
+    stampEligibleProductIds?: string[];
     pointsPerDrink?: number;
     pointsPerSar?: number;
     pointsEarnedPerSar?: number;
@@ -1420,6 +1421,7 @@ export interface IOrder extends Document {
   profitPendingReason?: string;
   inventoryDeducted?: number;
   pointsAwarded?: boolean;
+  loyaltyStampsAwarded?: boolean;
   inventoryDeductionDetails?: Array<{
     rawItemId: string;
     rawItemName: string;
@@ -1510,6 +1512,7 @@ const OrderSchema = new Schema<IOrder>({
     notes: { type: String }
   }],
   pointsAwarded: { type: Boolean, default: false },
+  loyaltyStampsAwarded: { type: Boolean, default: false },
   giftCardCode: { type: String },
   giftCardAmountUsed: { type: Number },
   giftCardRemainingBalance: { type: Number },
@@ -1667,6 +1670,13 @@ export interface ILoyaltyCard extends Document {
   stamps: number;
   freeCupsEarned: number;
   freeCupsRedeemed: number;
+  rewardRedemptionKeys?: string[];
+  stampRewardRedemptions?: Array<{
+    requestId: string;
+    productId: string;
+    productName: string;
+    redeemedAt: Date;
+  }>;
   points: number;
   pendingPoints: number;
   tier: string;
@@ -1696,6 +1706,16 @@ const LoyaltyCardSchema = new Schema<ILoyaltyCard>({
   stamps: { type: Number, default: 0, required: true },
   freeCupsEarned: { type: Number, default: 0, required: true },
   freeCupsRedeemed: { type: Number, default: 0, required: true },
+  rewardRedemptionKeys: { type: [String], default: [] },
+  stampRewardRedemptions: {
+    type: [{
+      requestId: { type: String, required: true },
+      productId: { type: String, required: true },
+      productName: { type: String, required: true },
+      redeemedAt: { type: Date, default: Date.now },
+    }],
+    default: [],
+  },
   points: { type: Number, default: 0, required: true },
   pendingPoints: { type: Number, default: 0, required: true },
   tier: { type: String, default: "bronze", required: true },
@@ -1778,6 +1798,9 @@ export interface ILoyaltyTransaction extends Document {
   discountAmount?: number;
   orderAmount?: number;
   description?: string;
+  rewardProductId?: string;
+  rewardProductName?: string;
+  idempotencyKey?: string;
   employeeId?: string;
   carType?: string;
   carColor?: string;
@@ -1794,6 +1817,9 @@ const LoyaltyTransactionSchema = new Schema<ILoyaltyTransaction>({
   discountAmount: { type: Number },
   orderAmount: { type: Number },
   description: { type: String },
+  rewardProductId: { type: String },
+  rewardProductName: { type: String },
+  idempotencyKey: { type: String },
   employeeId: { type: String },
   createdAt: { type: Date, default: Date.now },
 });
@@ -3105,6 +3131,9 @@ export const insertLoyaltyTransactionSchema = z.object({
   discountAmount: z.union([z.string(), z.number()]).transform(val => typeof val === 'string' ? parseFloat(val) : val).optional(),
   orderAmount: z.union([z.string(), z.number()]).transform(val => typeof val === 'string' ? parseFloat(val) : val).optional(),
   description: z.string().optional(),
+  rewardProductId: z.string().optional(),
+  rewardProductName: z.string().optional(),
+  idempotencyKey: z.string().optional(),
   employeeId: z.string().optional(),
 });
 

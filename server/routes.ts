@@ -52,6 +52,8 @@ import {
   WastageModel,
   PaymentLogModel,
   BusinessConfigModel,
+  LoyaltyCardModel,
+  LoyaltyTransactionModel,
   AppointmentModel,
 } from "@shared/schema";
 import { RecipeEngine } from "./recipe-engine";
@@ -1107,6 +1109,298 @@ export async function registerRoutes(app: Express): Promise<Server> {
       return { error: 'لا يوجد فرع نشط يستقبل الطلبات الإلكترونية', code: 'NO_ONLINE_BRANCH' };
     }
     return { error: 'يرجى اختيار الفرع قبل إتمام الطلب والدفع', code: 'BRANCH_SELECTION_REQUIRED' };
+  };
+  const normalizeLoyaltyPhoneVariants = (value: unknown): string[] => {
+    const raw = String(value || "");
+    const digits = raw.replace(/\D/g, "");
+    const last9 = digits.slice(-9);
+    if (last9.length !== 9) return [];
+    return [...new Set([last9, `0${last9}`, `966${last9}`, `+966${last9}`])];
+  };
+  const getStampRewardProducts = async (input: {
+    tenantId: string;
+    customerId?: string;
+    phone?: string;
+  }) => {
+    const clauses: any[] = [];
+    if (input.customerId) clauses.push({ customerId: input.customerId });
+    const phoneVariants = normalizeLoyaltyPhoneVariants(input.phone);
+    if (phoneVariants.length) {
+      clauses.push(
+        { customerPhone: { $in: phoneVariants } },
+        { "customerInfo.customerPhone": { $in: phoneVariants } },
+        { "customerInfo.phoneNumber": { $in: phoneVariants } },
+        { "customerInfo.phone": { $in: phoneVariants } },
+      );
+    }
+    if (!clauses.length) return [];
+
+    const [orders, config] = await Promise.all([
+      OrderModel.find({
+        tenantId: input.tenantId,
+        status: "completed",
+        $or: clauses,
+      })
+        .sort({ updatedAt: -1, createdAt: -1 })
+        .limit(500)
+        .select("items totalAmount createdAt updatedAt")
+        .lean(),
+      BusinessConfigModel.findOne({ tenantId: input.tenantId })
+        .select("loyaltyConfig")
+        .lean(),
+    ]);
+
+    const configuredIds = Array.isArray((config as any)?.loyaltyConfig?.stampEligibleProductIds)
+      ? (config as any).loyaltyConfig.stampEligibleProductIds.map(String)
+      : [];
+    const purchasedAtById = new Map<string, Date>();
+    for (const order of orders as any[]) {
+      if (!(Number(order.totalAmount) > 0)) continue;
+      let items: any = order.items;
+      if (typeof items === "string") {
+        try { items = JSON.parse(items); } catch { items = []; }
+      }
+      if (!Array.isArray(items)) continue;
+      for (const item of items) {
+        const productId = String(item?.coffeeItemId || item?.productId || item?.id || "");
+        const unitPrice = Number(item?.price ?? item?.unitPrice ?? 0);
+        if (productId && unitPrice > 0 && !purchasedAtById.has(productId)) {
+          purchasedAtById.set(productId, new Date(order.updatedAt || order.createdAt || 0));
+        }
+      }
+    }
+    const purchasedIds = [...purchasedAtById.keys()];
+    if (!purchasedIds.length) return [];
+
+    const products = await CoffeeItemModel.find({
+      tenantId: input.tenantId,
+      id: { $in: purchasedIds },
+      isAvailable: { $ne: 0 },
+    })
+      .select("id nameAr nameEn imageUrl price menuType")
+      .lean() as any[];
+    return products
+      .filter((product) => configuredIds.length
+        ? configuredIds.includes(String(product.id))
+        : product.menuType !== "food")
+      .sort((a, b) =>
+        (purchasedAtById.get(String(b.id))?.getTime() || 0) -
+        (purchasedAtById.get(String(a.id))?.getTime() || 0)
+      )
+      .map((product) => ({
+        id: String(product.id),
+        nameAr: product.nameAr,
+        nameEn: product.nameEn,
+        imageUrl: product.imageUrl,
+        price: Number(product.price) || 0,
+      }));
+  };
+  const getAvailableStampRewards = (card: any) =>
+    Math.max(
+      0,
+      (Number(card?.freeCupsEarned) || 0) -
+        (Number(card?.freeCupsRedeemed) || 0) +
+        Math.floor((Number(card?.stamps) || 0) / 5),
+    );
+  const redeemStampReward = async (input: {
+    card: any;
+    product: { id: string; nameAr?: string };
+    requestId: string;
+    employeeId?: string;
+  }) => {
+    const cardId = String(input.card._id || input.card.id || "");
+    const existingRecord = Array.isArray(input.card.stampRewardRedemptions)
+      ? input.card.stampRewardRedemptions.find((entry: any) => entry.requestId === input.requestId)
+      : undefined;
+    const existingRequest = Array.isArray(input.card.rewardRedemptionKeys)
+      && input.card.rewardRedemptionKeys.includes(input.requestId);
+    if (existingRequest) {
+      if (existingRecord && existingRecord.productId !== input.product.id) {
+        throw new Error("رقم المحاولة مستخدم لمنتج آخر");
+      }
+      const previous = await LoyaltyTransactionModel.findOne({
+        cardId,
+        idempotencyKey: input.requestId,
+      }).lean();
+      return { alreadyRedeemed: true, transaction: previous };
+    }
+
+    const oldStamps = { $ifNull: ["$stamps", 0] };
+    const earned = { $ifNull: ["$freeCupsEarned", 0] };
+    const redeemed = { $ifNull: ["$freeCupsRedeemed", 0] };
+    const updated = await LoyaltyCardModel.findOneAndUpdate(
+      {
+        _id: input.card._id,
+        rewardRedemptionKeys: { $ne: input.requestId },
+        $expr: {
+          $gt: [
+            { $add: [earned, { $floor: { $divide: [oldStamps, 5] } }] },
+            redeemed,
+          ],
+        },
+      },
+      [
+        {
+          $set: {
+            stamps: { $mod: [oldStamps, 5] },
+            freeCupsEarned: {
+              $add: [earned, { $floor: { $divide: [oldStamps, 5] } }],
+            },
+          },
+        },
+        {
+          $set: {
+            freeCupsRedeemed: { $add: [redeemed, 1] },
+            rewardRedemptionKeys: {
+              $concatArrays: [
+                { $ifNull: ["$rewardRedemptionKeys", []] },
+                [input.requestId],
+              ],
+            },
+            stampRewardRedemptions: {
+              $concatArrays: [
+                { $ifNull: ["$stampRewardRedemptions", []] },
+                [{
+                  requestId: input.requestId,
+                  productId: input.product.id,
+                  productName: input.product.nameAr || "منتج",
+                  redeemedAt: new Date(),
+                }],
+              ],
+            },
+            lastUsedAt: new Date(),
+          },
+        },
+      ] as any,
+      { new: true },
+    ).lean();
+    if (!updated) {
+      const latestCard = await LoyaltyCardModel.findById(input.card._id).lean();
+      if (latestCard && (latestCard as any).rewardRedemptionKeys?.includes(input.requestId)) {
+        const record = (latestCard as any).stampRewardRedemptions?.find(
+          (entry: any) => entry.requestId === input.requestId,
+        );
+        if (record && record.productId !== input.product.id) {
+          throw new Error("رقم المحاولة مستخدم لمنتج آخر");
+        }
+        const previous = await LoyaltyTransactionModel.findOne({
+          cardId,
+          idempotencyKey: input.requestId,
+        }).lean();
+        return { alreadyRedeemed: true, transaction: previous };
+      }
+      throw new Error("لا يوجد مشروب مجاني متاح");
+    }
+
+    let transaction: any = null;
+    try {
+      transaction = await LoyaltyTransactionModel.create({
+        cardId,
+        type: "stamp_reward_redeemed",
+        pointsChange: 0,
+        description: `استرداد ${input.product.nameAr || "منتج"} من بطاقة الأختام`,
+        rewardProductId: input.product.id,
+        rewardProductName: input.product.nameAr || "منتج",
+        idempotencyKey: input.requestId,
+        employeeId: input.employeeId,
+      });
+    } catch (error) {
+      console.error("[LOYALTY STAMPS] Reward was redeemed but transaction log failed:", error);
+    }
+    return { alreadyRedeemed: false, card: updated, transaction };
+  };
+  const awardCompletedOrderStamps = async (order: any) => {
+    if (!(Number(order?.totalAmount) > 0)) return;
+    const orderItems = typeof order?.items === "string"
+      ? (() => { try { return JSON.parse(order.items); } catch { return []; } })()
+      : order?.items;
+    if (!Array.isArray(orderItems)) return;
+    const tenantId = String(order.tenantId || "demo-tenant");
+    const configuredIds = (await BusinessConfigModel.findOne({ tenantId })
+      .select("loyaltyConfig")
+      .lean() as any)?.loyaltyConfig?.stampEligibleProductIds;
+    const allowedIds = Array.isArray(configuredIds) ? configuredIds.map(String) : [];
+    const productIds = [...new Set(orderItems
+      .map((item: any) => String(item?.coffeeItemId || item?.productId || item?.id || ""))
+      .filter(Boolean))];
+    if (!productIds.length) return;
+
+    const products = await CoffeeItemModel.find({ tenantId, id: { $in: productIds } })
+      .select("id menuType")
+      .lean() as any[];
+    const productsById = new Map(products.map((product) => [String(product.id), product]));
+    const eligibleQuantity = orderItems.reduce((sum: number, item: any) => {
+      const productId = String(item?.coffeeItemId || item?.productId || item?.id || "");
+      const product = productsById.get(productId);
+      const quantity = Math.max(0, Math.floor(Number(item?.quantity) || 0));
+      const unitPrice = Number(item?.price ?? item?.unitPrice ?? 0);
+      const eligible = allowedIds.length
+        ? allowedIds.includes(productId)
+        : !!product && product.menuType !== "food";
+      return sum + (eligible && unitPrice > 0 ? quantity : 0);
+    }, 0);
+    if (eligibleQuantity <= 0) return;
+
+    const phone = order.customerPhone || order.customerInfo?.customerPhone || order.customerInfo?.phoneNumber;
+    const phoneVariants = normalizeLoyaltyPhoneVariants(phone);
+    const cardQuery: any = {
+      $or: [
+        ...(order.customerId ? [{ customerId: order.customerId }] : []),
+        ...(phoneVariants.length ? [{ phoneNumber: { $in: phoneVariants } }] : []),
+      ],
+    };
+    if (!cardQuery.$or.length) return;
+    const card = await LoyaltyCardModel.findOne(cardQuery);
+    if (!card) return;
+
+    const claimed = await OrderModel.findOneAndUpdate(
+      { _id: order._id, loyaltyStampsAwarded: { $ne: true } },
+      { $set: { loyaltyStampsAwarded: true } },
+      { new: false },
+    ).lean();
+    if (!claimed) return;
+
+    const total = { $add: [{ $ifNull: ["$stamps", 0] }, eligibleQuantity] };
+    let updatedCard: any;
+    try {
+      updatedCard = await LoyaltyCardModel.findByIdAndUpdate(
+        card._id,
+        [
+          {
+            $set: {
+              stamps: { $mod: [total, 5] },
+              freeCupsEarned: {
+                $add: [
+                  { $ifNull: ["$freeCupsEarned", 0] },
+                  { $floor: { $divide: [total, 5] } },
+                ],
+              },
+              lastUsedAt: new Date(),
+            },
+          },
+        ] as any,
+        { new: true },
+      ).lean();
+      if (!updatedCard) throw new Error("بطاقة الولاء غير موجودة");
+    } catch (error) {
+      await OrderModel.updateOne(
+        { _id: order._id, loyaltyStampsAwarded: true },
+        { $set: { loyaltyStampsAwarded: false } },
+      ).catch(() => {});
+      throw error;
+    }
+    const earned = Math.floor(((Number(card.stamps) || 0) + eligibleQuantity) / 5);
+    try {
+      await LoyaltyTransactionModel.create({
+        cardId: String(card._id || card.id),
+        orderId: String(order.id || order._id),
+        type: "stamp_earned",
+        pointsChange: 0,
+        description: `إضافة ${eligibleQuantity} ختم من الطلب #${order.orderNumber}${earned ? ` - كسب ${earned} مشروب مجاني` : ""}`,
+      });
+    } catch (error) {
+      console.error("[LOYALTY STAMPS] Stamp balance updated but transaction log failed:", error);
+    }
   };
   const verifyGeideaSession = async (input: {
     tenantId: string;
@@ -2295,12 +2589,21 @@ export async function registerRoutes(app: Express): Promise<Server> {
     try {
       const tenantId = getTenantIdFromRequest(req) || "demo-tenant";
       const updates = req.body;
+      const currentConfig = updates.loyaltyConfig
+        ? await BusinessConfigModel.findOne({ tenantId }).select("loyaltyConfig").lean()
+        : null;
 
       // Build a flat $set map so we never trigger full-document validation
       const setMap: Record<string, any> = { updatedAt: new Date() };
 
       for (const [key, value] of Object.entries(updates)) {
         setMap[key] = value;
+      }
+      if (updates.loyaltyConfig && typeof updates.loyaltyConfig === "object") {
+        setMap.loyaltyConfig = {
+          ...((currentConfig as any)?.loyaltyConfig || {}),
+          ...updates.loyaltyConfig,
+        };
       }
 
       const config = await BusinessConfigModel.findOneAndUpdate(
@@ -2355,6 +2658,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       order.updatedAt = new Date();
       await order.save();
       cache.invalidate('live-orders:');
+      if (status === "completed" && oldStatus !== "completed") {
+        await awardCompletedOrderStamps(order).catch((error) =>
+          console.error(`[LOYALTY STAMPS] Failed for completed order ${order.orderNumber}:`, error)
+        );
+      }
 
       // Audit log for status change
       logFromRequest(req, {
@@ -3008,6 +3316,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const pointsPerSar = loyaltyConfig.pointsPerSar ?? 50;
       const result = {
         enabled: loyaltyConfig.enabled ?? true,
+        stampEligibleProductIds: Array.isArray(loyaltyConfig.stampEligibleProductIds) ? loyaltyConfig.stampEligibleProductIds : [],
+        stampsRequired: 5,
+        stampCardSize: 6,
         pointsPerDrink: loyaltyConfig.pointsPerDrink ?? 10,
         pointsPerSar,
         pointsEarnedPerSar: loyaltyConfig.pointsEarnedPerSar ?? 1,
@@ -3041,6 +3352,9 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const pointsPerSar = loyaltyConfig.pointsPerSar ?? 50;
       const loyaltyResult = {
         enabled: loyaltyConfig.enabled ?? true,
+        stampEligibleProductIds: Array.isArray(loyaltyConfig.stampEligibleProductIds) ? loyaltyConfig.stampEligibleProductIds : [],
+        stampsRequired: 5,
+        stampCardSize: 6,
         pointsPerDrink: loyaltyConfig.pointsPerDrink ?? 10,
         pointsPerSar,
         pointsEarnedPerSar: loyaltyConfig.pointsEarnedPerSar ?? 1,
@@ -3098,6 +3412,8 @@ export async function registerRoutes(app: Express): Promise<Server> {
   app.patch("/api/config", requireAuth, requireAdmin, async (req: AuthRequest, res) => {
     const tenantId = getTenantIdFromRequest(req) || 'demo-tenant';
     const updated = await storage.updateBusinessConfig(tenantId, req.body);
+    cache.invalidateKey(cacheKey('biz-config', tenantId));
+    cache.invalidate('loyalty-settings:' + tenantId);
     res.json(updated);
   });
 
@@ -12002,6 +12318,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
       // Run all heavy post-processing asynchronously (non-blocking)
       setImmediate(async () => {
         try {
+          if (status === "completed" && order.status !== "completed") {
+            await awardCompletedOrderStamps(updatedOrder).catch((error) =>
+              console.error(`[LOYALTY STAMPS] Failed for completed order ${updatedOrder.orderNumber}:`, error)
+            );
+          }
           // Generate ZATCA invoice for completed/ready orders
           if (status === 'completed' || status === 'ready') {
             try {
@@ -12265,11 +12586,11 @@ export async function registerRoutes(app: Express): Promise<Server> {
           const currentFreeCupsEarned = card.freeCupsEarned || 0;
           
           // Calculate how many free cups should be earned from stamps
-          const freeCupsFromStamps = Math.floor(currentStamps / 6);
+          const freeCupsFromStamps = Math.floor(currentStamps / 5);
           
           // If there are stamps that haven't been converted to free cups, update the card
           if (freeCupsFromStamps > 0) {
-            const remainingStamps = currentStamps % 6;
+            const remainingStamps = currentStamps % 5;
             const newFreeCupsEarned = currentFreeCupsEarned + freeCupsFromStamps;
             
             await storage.updateLoyaltyCard(card.id || (card as any)._id?.toString(), {
@@ -12569,6 +12890,80 @@ export async function registerRoutes(app: Express): Promise<Server> {
     } catch (error) {
       console.error("[CUSTOMER LOYALTY] Error:", error);
       res.status(500).json({ error: "فشل في جلب بطاقة الولاء" });
+    }
+  });
+
+  app.get("/api/customer/stamp-reward-products", requireCustomerAuth, async (req: CustomerAuthRequest, res) => {
+    try {
+      const tenantId = getTenantIdFromRequest(req) || "demo-tenant";
+      const phone = req.customer?.phone || "";
+      const phoneVariants = normalizeLoyaltyPhoneVariants(phone);
+      const card = await LoyaltyCardModel.findOne({
+        $or: [
+          ...(req.customer?.id ? [{ customerId: req.customer.id }] : []),
+          ...(phoneVariants.length ? [{ phoneNumber: { $in: phoneVariants } }] : []),
+        ],
+      }).lean();
+      if (!card) return res.status(404).json({ error: "بطاقة الولاء غير موجودة" });
+      const products = await getStampRewardProducts({
+        tenantId,
+        customerId: req.customer?.id,
+        phone,
+      });
+      res.json({
+        products,
+        stamps: Number((card as any).stamps) || 0,
+        availableRewards: getAvailableStampRewards(card),
+        stampsRequired: 5,
+      });
+    } catch (error) {
+      console.error("[CUSTOMER STAMP REWARDS] Failed to list products:", error);
+      res.status(500).json({ error: "تعذّر جلب المنتجات المؤهلة" });
+    }
+  });
+
+  app.post("/api/customer/redeem-stamp-reward", requireCustomerAuth, async (req: CustomerAuthRequest, res) => {
+    try {
+      const tenantId = getTenantIdFromRequest(req) || "demo-tenant";
+      const productId = String(req.body?.productId || "");
+      const requestId = String(req.body?.requestId || "");
+      if (!productId || !/^[A-Za-z0-9_-]{8,100}$/.test(requestId)) {
+        return res.status(400).json({ error: "اختر المنتج وأعد المحاولة" });
+      }
+      const phone = req.customer?.phone || "";
+      const phoneVariants = normalizeLoyaltyPhoneVariants(phone);
+      const card = await LoyaltyCardModel.findOne({
+        $or: [
+          ...(req.customer?.id ? [{ customerId: req.customer.id }] : []),
+          ...(phoneVariants.length ? [{ phoneNumber: { $in: phoneVariants } }] : []),
+        ],
+      });
+      if (!card) return res.status(404).json({ error: "بطاقة الولاء غير موجودة" });
+
+      const products = await getStampRewardProducts({
+        tenantId,
+        customerId: req.customer?.id,
+        phone,
+      });
+      const product = products.find((candidate) => candidate.id === productId);
+      if (!product) {
+        return res.status(400).json({ error: "يمكن اختيار منتج اشتراه العميل سابقًا فقط" });
+      }
+      const result = await redeemStampReward({ card, product, requestId });
+      const latestCard = await LoyaltyCardModel.findById(card._id).lean();
+      res.json({
+        success: true,
+        alreadyRedeemed: result.alreadyRedeemed,
+        productId,
+        productName: product.nameAr,
+        availableRewards: getAvailableStampRewards(latestCard),
+        card: serializeDoc(latestCard),
+      });
+    } catch (error: any) {
+      const message = error?.message === "لا يوجد مشروب مجاني متاح"
+        ? error.message
+        : "تعذّر استرداد المكافأة";
+      res.status(error?.message === "لا يوجد مشروب مجاني متاح" ? 409 : 500).json({ error: message });
     }
   });
 
@@ -12979,6 +13374,28 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
+  app.get("/api/loyalty/employee/stamp-reward-products/:phone", requireAuth, async (req: AuthRequest, res) => {
+    try {
+      const cleanPhone = req.params.phone.replace(/\D/g, "").slice(-9);
+      const card = await LoyaltyCardModel.findOne({ phoneNumber: cleanPhone }).lean();
+      if (!card) return res.status(404).json({ error: "بطاقة الولاء غير موجودة" });
+      const products = await getStampRewardProducts({
+        tenantId: req.employee?.tenantId || getTenantIdFromRequest(req) || "demo-tenant",
+        customerId: card.customerId,
+        phone: cleanPhone,
+      });
+      res.json({
+        products,
+        stamps: Number((card as any).stamps) || 0,
+        availableRewards: getAvailableStampRewards(card),
+        stampsRequired: 5,
+      });
+    } catch (error) {
+      console.error("[EMPLOYEE STAMP REWARDS] Failed to list products:", error);
+      res.status(500).json({ error: "تعذّر جلب المنتجات المؤهلة" });
+    }
+  });
+
   // Create card for walk-in customer (employee creates)
   app.post("/api/loyalty/employee/create-card", requireAuth, async (req: AuthRequest, res) => {
     try {
@@ -13055,78 +13472,54 @@ export async function registerRoutes(app: Express): Promise<Server> {
     }
   });
 
-  // Employee: Add stamp
+  // Stamps are awarded from completed paid orders; do not allow manual duplicates.
   app.post("/api/loyalty/employee/add-stamp", requireAuth, async (req: AuthRequest, res) => {
-    try {
-      const { phone } = req.body;
-      if (!phone) return res.status(400).json({ error: "رقم الهاتف مطلوب" });
-
-      const cleanPhone = phone.replace(/\D/g, '').slice(-9);
-      const card = await storage.getLoyaltyCardByPhone(cleanPhone);
-      if (!card) return res.status(404).json({ error: "بطاقة الولاء غير موجودة" });
-
-      const cardId = (card as any)._id?.toString() || (card as any).id;
-      const newStamps = (card.stamps || 0) + 1;
-      let freeCupsEarned = card.freeCupsEarned || 0;
-      let finalStamps = newStamps;
-      let earnedFreeCup = false;
-
-      if (newStamps >= 6) {
-        const earned = Math.floor(newStamps / 6);
-        freeCupsEarned += earned;
-        finalStamps = newStamps % 6;
-        earnedFreeCup = earned > 0;
-      }
-
-      await storage.updateLoyaltyCard(cardId, { stamps: finalStamps, freeCupsEarned });
-      await storage.createLoyaltyTransaction({
-        cardId,
-        type: 'stamp_earned',
-        pointsChange: 0,
-        discountAmount: 0,
-        orderAmount: 0,
-        description: `طابع رقم ${finalStamps}${earnedFreeCup ? ' - تم الحصول على مشروب مجاني!' : ''}`,
-        employeeId: req.employee?.id,
-      } as any);
-
-      const updatedCard = await storage.getLoyaltyCardByPhone(cleanPhone);
-      res.json({ success: true, card: updatedCard, earnedFreeCup });
-    } catch (error) {
-      console.error("[LOYALTY ADD STAMP]", error);
-      res.status(500).json({ error: "فشل في إضافة الطابع" });
-    }
+    res.status(409).json({ error: "تُضاف الأختام تلقائيًا بعد اكتمال الطلب المدفوع" });
   });
 
   // Employee: Redeem free drink (uses freeCupsEarned - freeCupsRedeemed)
   app.post("/api/loyalty/employee/redeem-cup", requireAuth, async (req: AuthRequest, res) => {
     try {
-      const { phone } = req.body;
+      const { phone, productId, requestId } = req.body;
       if (!phone) return res.status(400).json({ error: "رقم الهاتف مطلوب" });
+      if (!productId || !/^[A-Za-z0-9_-]{8,100}$/.test(String(requestId || ""))) {
+        return res.status(400).json({ error: "اختر منتجًا مؤهلًا وأعد المحاولة" });
+      }
 
       const cleanPhone = phone.replace(/\D/g, '').slice(-9);
-      const card = await storage.getLoyaltyCardByPhone(cleanPhone);
+      const card = await LoyaltyCardModel.findOne({ phoneNumber: cleanPhone });
       if (!card) return res.status(404).json({ error: "بطاقة الولاء غير موجودة" });
-
-      const available = (card.freeCupsEarned || 0) - (card.freeCupsRedeemed || 0);
-      if (available <= 0) return res.status(400).json({ error: "لا يوجد مشروب مجاني متاح" });
-
-      const cardId = (card as any)._id?.toString() || (card as any).id;
-      await storage.updateLoyaltyCard(cardId, { freeCupsRedeemed: (card.freeCupsRedeemed || 0) + 1 });
-      await storage.createLoyaltyTransaction({
-        cardId,
-        type: 'redeem',
-        pointsChange: 0,
-        discountAmount: 0,
-        orderAmount: 0,
-        description: 'استرداد مشروب مجاني',
+      const tenantId = req.employee?.tenantId || getTenantIdFromRequest(req) || "demo-tenant";
+      const products = await getStampRewardProducts({
+        tenantId,
+        customerId: card.customerId,
+        phone: cleanPhone,
+      });
+      const product = products.find((candidate) => candidate.id === String(productId));
+      if (!product) {
+        return res.status(400).json({ error: "يمكن اختيار منتج اشتراه العميل سابقًا فقط" });
+      }
+      const result = await redeemStampReward({
+        card,
+        product,
+        requestId: String(requestId),
         employeeId: req.employee?.id,
-      } as any);
-
-      const updatedCard = await storage.getLoyaltyCardByPhone(cleanPhone);
-      res.json({ success: true, card: updatedCard });
-    } catch (error) {
+      });
+      const latestCard = await LoyaltyCardModel.findById(card._id).lean();
+      res.json({
+        success: true,
+        alreadyRedeemed: result.alreadyRedeemed,
+        productId: product.id,
+        productName: product.nameAr,
+        availableRewards: getAvailableStampRewards(latestCard),
+        card: serializeDoc(latestCard),
+      });
+    } catch (error: any) {
       console.error("[LOYALTY REDEEM CUP]", error);
-      res.status(500).json({ error: "فشل في استرداد المشروب المجاني" });
+      const unavailable = error?.message === "لا يوجد مشروب مجاني متاح";
+      res.status(unavailable ? 409 : 500).json({
+        error: unavailable ? error.message : "فشل في استرداد المشروب المجاني",
+      });
     }
   });
 
@@ -14942,7 +15335,7 @@ export async function registerRoutes(app: Express): Promise<Server> {
               }
 
               // Calculate stamps used in this order (1 stamp per drink)
-              const totalDrinks = Array.isArray(items) 
+              const totalDrinks = (order as any).loyaltyStampsAwarded && Array.isArray(items)
                 ? items.reduce((sum: number, item: any) => sum + (item.quantity || 0), 0)
                 : 0;
 
@@ -15152,11 +15545,24 @@ export async function registerRoutes(app: Express): Promise<Server> {
       
       const query: any = { tenantId };
       if (branchId) query.branchId = branchId;
+      const ordersToComplete = await OrderModel.find({
+        ...query,
+        status: { $nin: ["completed", "cancelled"] },
+      })
+        .select("_id id tenantId orderNumber items totalAmount customerId customerPhone customerInfo")
+        .lean();
 
       const result = await OrderModel.updateMany(query, { 
         $set: { status: 'completed', updatedAt: new Date() } 
       });
 
+      setImmediate(async () => {
+        for (const order of ordersToComplete as any[]) {
+          await awardCompletedOrderStamps(order).catch((error) =>
+            console.error(`[LOYALTY STAMPS] Failed for completed order ${order.orderNumber}:`, error)
+          );
+        }
+      });
       console.log(`[ORDERS] Marked ${result.modifiedCount} orders as completed for branch ${branchId}`);
       res.json({ message: "تم تحديث جميع الطلبات بنجاح", modifiedCount: result.modifiedCount });
     } catch (error) {
@@ -15214,6 +15620,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
       const tenantId = getTenantIdFromRequest(req) || 'demo-tenant';
       const branchQuery: any = {};
       if ((req as any).employee?.branchId) branchQuery.branchId = (req as any).employee.branchId;
+      const ordersToComplete = await OrderModel.find({
+        tenantId,
+        ...branchQuery,
+        status: { $nin: ["completed", "cancelled"] },
+      })
+        .select("_id id tenantId orderNumber items totalAmount customerId customerPhone customerInfo")
+        .lean();
       
       // Update all active (non-completed, non-cancelled) orders to completed
       const result = await OrderModel.updateMany(
@@ -15227,6 +15640,13 @@ export async function registerRoutes(app: Express): Promise<Server> {
         }
       );
 
+      setImmediate(async () => {
+        for (const order of ordersToComplete as any[]) {
+          await awardCompletedOrderStamps(order).catch((error) =>
+            console.error(`[LOYALTY STAMPS] Failed for completed order ${order.orderNumber}:`, error)
+          );
+        }
+      });
       res.json({
         success: true,
         message: `تم تحديث ${result.modifiedCount} طلب إلى حالة مكتمل`,

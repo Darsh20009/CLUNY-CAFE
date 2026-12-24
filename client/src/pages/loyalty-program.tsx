@@ -79,6 +79,9 @@ export default function LoyaltyProgram() {
   const { data: settings, isLoading: settingsLoading } = useQuery<any>({
     queryKey: ["/api/public/loyalty-settings"],
   });
+  const { data: coffeeItems = [] } = useQuery<any[]>({
+    queryKey: ["/api/coffee-items"],
+  });
 
   // Transaction history for selected card
   const { data: transactions = [], isLoading: txLoading } = useQuery<any[]>({
@@ -97,12 +100,18 @@ export default function LoyaltyProgram() {
   const [pointsEarnedPerSar, setPointsEarnedPerSar] = useState<string>("");
   const [pointsValueInSar, setPointsValueInSar] = useState<string>("");
   const [pointsForFreeDrink, setPointsForFreeDrink] = useState<string>("");
+  const [stampEligibleProductIds, setStampEligibleProductIds] = useState<string[]>([]);
 
   useEffect(() => {
     if (settings) {
       setPointsEarnedPerSar(String(settings.pointsEarnedPerSar ?? 1));
       setPointsValueInSar(String(settings.pointsValueInSar ?? 0.05));
       setPointsForFreeDrink(String(settings.pointsForFreeDrink ?? 500));
+      setStampEligibleProductIds(
+        Array.isArray(settings.stampEligibleProductIds)
+          ? settings.stampEligibleProductIds.map(String)
+          : [],
+      );
     }
   }, [settings]);
 
@@ -119,6 +128,7 @@ export default function LoyaltyProgram() {
           pointsPerDrink: 10,
           minPointsForRedemption: 100,
           redemptionRate: 100,
+          stampEligibleProductIds,
         }
       });
       return res.json();
@@ -449,6 +459,41 @@ export default function LoyaltyProgram() {
                         />
                         <p className="text-xs text-muted-foreground">عدد النقاط اللازمة للحصول على مشروب مجاني</p>
                       </div>
+                    </div>
+
+                    <div className="space-y-2">
+                      <Label className="font-bold">منتجات بطاقة الأختام</Label>
+                      <p className="text-xs text-muted-foreground">
+                        كل خمسة منتجات مؤهلة مكتملة تمنح العميل منتجًا مجانيًا. إذا تُركت القائمة فارغة، تُحتسب المشروبات فقط.
+                      </p>
+                      <div className="max-h-64 overflow-y-auto rounded-xl border divide-y">
+                        {coffeeItems.length ? coffeeItems.map((item: any) => {
+                          const id = String(item.id || item._id);
+                          const checked = stampEligibleProductIds.includes(id);
+                          return (
+                            <label key={id} className="flex items-center gap-3 px-3 py-2.5 cursor-pointer hover:bg-muted/40">
+                              <input
+                                type="checkbox"
+                                checked={checked}
+                                onChange={(event) => setStampEligibleProductIds((current) =>
+                                  event.target.checked
+                                    ? [...new Set([...current, id])]
+                                    : current.filter((value) => value !== id)
+                                )}
+                                className="h-4 w-4 accent-primary"
+                                data-testid={`checkbox-stamp-product-${id}`}
+                              />
+                              <span className="min-w-0 flex-1 truncate text-sm">{item.nameAr || item.nameEn || "منتج"}</span>
+                              <span className="text-xs text-muted-foreground">{item.menuType === "food" ? "طعام" : "مشروب"}</span>
+                            </label>
+                          );
+                        }) : (
+                          <p className="p-4 text-sm text-muted-foreground">لا توجد منتجات لعرضها</p>
+                        )}
+                      </div>
+                      {stampEligibleProductIds.length === 0 && (
+                        <p className="text-xs text-amber-700">الحالي: جميع المشروبات مؤهلة</p>
+                      )}
                     </div>
 
                     {/* Preview */}
