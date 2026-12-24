@@ -1,5 +1,6 @@
-import { defineConfig } from "vite";
+import { defineConfig, type Plugin } from "vite";
 import react from "@vitejs/plugin-react";
+import { existsSync } from "node:fs";
 import path from "path";
 import { fileURLToPath } from "url";
 import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
@@ -7,8 +8,41 @@ import runtimeErrorOverlay from "@replit/vite-plugin-runtime-error-modal";
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 
+let isProductionBuild = false;
+const optimizedImportedImages: Plugin = {
+  name: "prefer-optimized-imported-images",
+  enforce: "pre",
+  configResolved(config) {
+    isProductionBuild = config.command === "build";
+  },
+  async resolveId(source, importer, options) {
+    if (
+      !isProductionBuild ||
+      !importer ||
+      source.includes("?") ||
+      !/\.(png|jpe?g)$/i.test(source)
+    ) {
+      return null;
+    }
+
+    const resolved = await this.resolve(source, importer, {
+      ...options,
+      skipSelf: true,
+    });
+    if (!resolved || resolved.external) return null;
+
+    const sourcePath = resolved.id.split("?")[0];
+    const extension = path.extname(sourcePath);
+    if (!/\.(png|jpe?g)$/i.test(extension)) return null;
+
+    const webpPath = sourcePath.slice(0, -extension.length) + ".optimized.webp";
+    return existsSync(webpPath) ? webpPath : null;
+  },
+};
+
 export default defineConfig({
   plugins: [
+    optimizedImportedImages,
     react(),
     runtimeErrorOverlay(),
     ...(process.env.NODE_ENV !== "production" &&

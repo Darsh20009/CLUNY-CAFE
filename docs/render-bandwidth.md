@@ -4,6 +4,7 @@
 
 - Render installs the exact dependency versions from `package-lock.json` with `npm ci --include=dev`.
 - `.node-version`, `package.json`, and the lockfile target Node.js 20.20.x. Render currently selects 20.20.0 from `.node-version`.
+- `.npmrc` makes npm replace the lockfile's registry host with the active registry. This lets Render fetch locked tarballs from the public npm registry instead of a Replit-only package host.
 - `build.sh` does not install packages. If Vite or esbuild is missing, it exits with a direct instruction to run the clean install first.
 
 ## Image transfer savings
@@ -17,6 +18,17 @@ The clean production build on 2026-12-24 reused 233 generated WebP variants:
 | Reduction in this image set | 94% |
 
 This is the optimized image library size, not the site's monthly outbound bandwidth. One representative image was 2,225,815 bytes as PNG and 161,154 bytes as WebP. The server negotiates WebP when the browser supports it and retains the original image URL and original format for browsers that do not.
+
+The production bundle now also uses those generated WebP files for static image imports, which Vite had previously emitted as large PNG/JPEG files:
+
+| Imported asset | Before | After |
+| --- | ---: | ---: |
+| Customer logo | 565.51 kB PNG | 15.43 kB WebP |
+| Menu banner 1 | 306.88 kB PNG | 14.12 kB WebP |
+| Menu banner 2 | 345.09 kB PNG | 19.56 kB WebP |
+| Campaign image | 433.25 kB JPEG | 127.31 kB WebP |
+
+These are bundle asset sizes before HTTP transfer; gzip applies to text assets, not already-compressed WebP images. Product URLs stored in the database remain unchanged.
 
 Product-card images in the customer menu, table menu, and kiosk now load lazily and decode asynchronously. The top menu banner remains eager so it can appear immediately. Existing static response compression and caching remain enabled.
 
