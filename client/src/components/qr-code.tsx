@@ -1,4 +1,5 @@
 import { QrCode } from "lucide-react";
+import { useState } from "react";
 import { Card, CardContent } from "@/components/ui/card";
 
 interface QRCodeProps {
@@ -16,6 +17,7 @@ export default function QRCodeComponent({
  title = "امسح للطلب",
  className = ""
 }: QRCodeProps) {
+  const [failedQrUrl, setFailedQrUrl] = useState<string | null>(null);
  const sizeClasses = {
  sm: "w-24 h-24",
  md: "w-32 h-32", 
@@ -64,28 +66,20 @@ export default function QRCodeComponent({
  <div className="absolute bottom-2 left-2 w-3 h-3 border-l-2 border-b-2 border-amber-400 rounded-bl-lg"></div>
  <div className="absolute bottom-2 right-2 w-3 h-3 border-r-2 border-b-2 border-amber-400 rounded-br-lg"></div>
  
- <img
- src={generateQRDataURL(url)}
- alt={`QR Code for ${url}`}
- className={`${sizeClasses[size]} mx-auto rounded-2xl shadow-lg`}
- loading="lazy"
- onError={(e) => {
- e.currentTarget.style.display = 'none';
- const parent = e.currentTarget.parentElement;
- if (parent) {
- parent.innerHTML = `
- <div class="flex flex-col items-center justify-center ${sizeClasses[size]} bg-gradient-to-br from-amber-100 to-orange-100 rounded-2xl border-2 border-amber-300 shadow-lg">
- <div class="text-amber-600 mb-3">
- <svg class="w-16 h-16" fill="currentColor" viewBox="0 0 24 24">
- <path d="M3 11v8h8v-8H3zm2 6V13h4v4H5zm6-16v8h8V1h-8zm6 6V3h-4v4h4zM1 21V11H11V21H1zm2-8v6h6V13H3zm8-10V11H21V3H11zm8 6V5H13v4h6z"/>
- </svg>
- </div>
- <span class="text-sm text-amber-700 font-bold">QR Code</span>
- </div>
- `;
- }
- }}
- />
+  {failedQrUrl === url ? (
+  <div className={`flex flex-col items-center justify-center ${sizeClasses[size]} bg-gradient-to-br from-amber-100 to-orange-100 rounded-2xl border-2 border-amber-300 shadow-lg`}>
+  <QrCode className="w-16 h-16 text-amber-600 mb-3" aria-hidden="true" />
+  <span className="text-sm text-amber-700 font-bold">QR Code</span>
+  </div>
+  ) : (
+  <img
+  src={generateQRDataURL(url)}
+  alt={`QR Code for ${url}`}
+  className={`${sizeClasses[size]} mx-auto rounded-2xl shadow-lg`}
+  loading="lazy"
+  onError={() => setFailedQrUrl(url)}
+  />
+  )}
  </div>
  </div>
  </div>

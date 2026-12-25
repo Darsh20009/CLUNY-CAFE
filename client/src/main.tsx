@@ -2,7 +2,6 @@ import { createRoot } from "react-dom/client";
 import App from "./App";
 import "./index.css";
 import { applyBrandColors } from "./lib/brand";
-import { installRiyalSymbol } from "./lib/riyal-symbol";
 
 // Preserve browser storage: IndexedDB and localStorage contain offline menu,
 // pending orders, and crash-recovery snapshots. Never clear them during startup.
@@ -40,9 +39,6 @@ if (window.visualViewport) {
 
 // Apply brand colors from the central brand config to CSS variables
 applyBrandColors();
-
-// Install global Saudi Riyal symbol replacement (renders new SAR glyph everywhere)
-installRiyalSymbol();
 
 // Start offline sync engine (auto-sync every 15s, detects online/offline)
 import("./lib/sync-engine").then(({ SyncEngine }) => {

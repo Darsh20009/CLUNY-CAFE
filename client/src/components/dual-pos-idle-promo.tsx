@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { ArrowRight, Hand, QrCode, Wifi, WifiOff } from "lucide-react";
 import type { CoffeeItem } from "@shared/schema";
 import clunyLogo from "@assets/cluny-logo-customer.png";
@@ -34,6 +35,7 @@ export default function DualPosIdlePromo({
   onActivity,
 }: DualPosIdlePromoProps) {
   const isOnline = connected && pairedPosOnline;
+  const [failedProductImages, setFailedProductImages] = useState<Record<string, boolean>>({});
 
   return (
     <main
@@ -93,6 +95,7 @@ export default function DualPosIdlePromo({
               <div className="grid grid-cols-2 gap-3 sm:gap-4 landscape:min-h-0 landscape:flex-1 landscape:grid-cols-4">
                 {products.map((item, index) => {
                   const productImage = imageFor(item.imageUrl || (item as any).imageUrls?.[0]);
+                  const productImageKey = `${String(item.id ?? index)}:${productImage}`;
                   return (
                     <article
                       key={`${item.id}-${index}`}
@@ -107,12 +110,15 @@ export default function DualPosIdlePromo({
                             className="h-16 w-16 object-contain opacity-75 sm:h-20 sm:w-20"
                           />
                         </div>
-                        {productImage && (
+                        {productImage && !failedProductImages[productImageKey] && (
                           <img
                             src={productImage}
                             alt={isArabic ? item.nameAr : item.nameEn || item.nameAr}
                             className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 group-hover:scale-[1.035]"
-                            onError={(event) => event.currentTarget.remove()}
+                            onError={() => setFailedProductImages((current) => ({
+                              ...current,
+                              [productImageKey]: true,
+                            }))}
                           />
                         )}
                       </div>

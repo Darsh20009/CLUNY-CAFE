@@ -17,6 +17,7 @@ export default function WelcomePage() {
   const { customer, isAuthenticated, logout } = useCustomer();
   const { t, i18n } = useTranslation();
   const [verificationCode, setVerificationCode] = useState<any>(null);
+  const [logoLoadFailed, setLogoLoadFailed] = useState(false);
 
   useRealtimeEvent("points_verification_code", (data: any) => {
     setVerificationCode(data);
@@ -163,16 +164,18 @@ export default function WelcomePage() {
               className="mx-auto mb-7 rounded-[28px] overflow-hidden shadow-2xl border border-white/10"
               style={{ width: 120, height: 120, background: "#000" }}
             >
-              <img
-                src="/logo.png"
-                alt="CLUNY CAFE"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  const el = e.target as HTMLImageElement;
-                  el.style.display = "none";
-                  el.parentElement!.innerHTML = `<div style="width:100%;height:100%;display:flex;align-items:center;justify-content:center;"><svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="white" stroke-width="1.5"><path d="M17 8h1a4 4 0 0 1 0 8h-1"/><path d="M3 8h14v9a4 4 0 0 1-4 4H7a4 4 0 0 1-4-4Z"/><line x1="6" x2="6" y1="2" y2="4"/><line x1="10" x2="10" y1="2" y2="4"/><line x1="14" x2="14" y1="2" y2="4"/></svg></div>`;
-                }}
-              />
+              {logoLoadFailed ? (
+                <div className="flex h-full w-full items-center justify-center">
+                  <Coffee className="h-12 w-12 text-white/80" aria-hidden="true" />
+                </div>
+              ) : (
+                <img
+                  src="/logo.png"
+                  alt="CLUNY CAFE"
+                  className="w-full h-full object-cover"
+                  onError={() => setLogoLoadFailed(true)}
+                />
+              )}
             </motion.div>
 
             {/* Brand name */}
