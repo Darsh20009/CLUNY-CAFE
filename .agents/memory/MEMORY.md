@@ -14,3 +14,4 @@
 - [Online refunds](online-refunds.md) — card refunds are only completed after provider confirmation; uncertain outcomes remain reserved and pending.
 - [Mongoose 9 type migration](mongoose-9-type-migration.md) — Mongoose 9 tightens schema and query types; legacy virtual `id` assumptions need a deliberate type migration.
 - [Six-cup stamp loyalty](stamp-loyalty-rules.md) — five eligible paid purchases earn a free sixth product; keep monetary points separate and let customers choose from prior eligible purchases.
+- [Render build configuration](render-build-configuration.md) — inspect the active Render service settings; its dashboard build command may differ from render.yaml.
