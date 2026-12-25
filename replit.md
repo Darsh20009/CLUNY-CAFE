@@ -4,7 +4,7 @@ A full-stack café management system for CLUNY CAFE, built with React + Express 
 
 ## Stack
 
-- **Runtime**: Node.js 20.20.0 (MongoDB dependencies require Node.js 20.19 or newer)
+- **Runtime**: Replit and Render use Node.js 20.20.0; `engines.node` allows 20.19 through 26 so Vercel selects its supported Node.js 26 runtime (MongoDB dependencies require 20.19 or newer)
 - **Frontend**: React 18, Vite, TailwindCSS, shadcn/ui, TanStack Query, Wouter
 - **Backend**: Express.js, TypeScript (tsx), WebSockets
 - **Database**: MongoDB via Mongoose
